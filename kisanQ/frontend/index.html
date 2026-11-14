@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="hi">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+    <meta name="theme-color" content="#1F5D2E" />
+    <meta name="description" content="KisanQ (किसानQ) - Smart India Hackathon 2026 Prototype. Slot-based booking, live EWMA wait-time estimation, step-by-step SMS alerts, and SMS/IVR access for procurement mandis." />
+    
+    <!-- Google Fonts: Merriweather, Mukta, Noto Sans, Noto Sans Devanagari -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Merriweather:ital,wght@0,400;0,700;1,400&family=Mukta:wght@400;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <link rel="manifest" href="/manifest.json" />
+    <title>किसानQ | KisanQ - National Mandi Slot Booking Portal</title>
+  </head>
+  <body class="bg-[#FAF8F1] text-[#1B1F1A] font-sans antialiased selection:bg-[#E0A526] selection:text-[#1B1F1A]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+    <script>
+      if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js')
+            .then(reg => console.log('[KisanQ PWA] Service Worker registered'))
+            .catch(err => console.log('[KisanQ PWA] SW registration failed:', err));
+        });
+      }
+    </script>
+  </body>
+</html>

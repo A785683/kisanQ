@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "KisanQ Design System Tokens",
+  "version": "1.0.0",
+  "description": "Design tokens for KisanQ (किसानQ) - Smart India Hackathon 2026. Built with Indian government portal aesthetic (GeM-CPPP style), human-designed, accessible, and high-density.",
+  "color": {
+    "primary": {
+      "forest": { "value": "#1F5D2E", "type": "color", "comment": "Primary brand green, headers, primary buttons, Indian forestry tone" },
+      "mid": { "value": "#2E7D32", "type": "color", "comment": "Active states, badges, secondary highlights" },
+      "leaf": { "value": "#6FA83A", "type": "color", "comment": "Success states, indicators, fresh sprout accent" },
+      "dark": { "value": "#164522", "type": "color", "comment": "Header background, deep contrasting elements" }
+    },
+    "accent": {
+      "gold": { "value": "#E0A526", "type": "color", "comment": "Harvest gold for primary CTAs, urgent badges, token tags" },
+      "gold_hover": { "value": "#C8911C", "type": "color", "comment": "Hover state for harvest gold" },
+      "brown": { "value": "#6B4A2B", "type": "color", "comment": "Soil brown for subtle borders, section separators, agricultural warmth" }
+    },
+    "national_stripe": {
+      "saffron": { "value": "#FF9933", "type": "color", "comment": "Top 3px tricolor strip (saffron)" },
+      "white": { "value": "#FFFFFF", "type": "color", "comment": "Top 3px tricolor strip (white)" },
+      "green": { "value": "#138808", "type": "color", "comment": "Top 3px tricolor strip (green)" }
+    },
+    "background": {
+      "surface": { "value": "#FFFFFF", "type": "color", "comment": "Card backgrounds, modal surfaces, table rows" },
+      "canvas": { "value": "#FAF8F1", "type": "color", "comment": "Warm off-white background, reduces eye strain for outdoor viewing" },
+      "tint": { "value": "#EEF4E6", "type": "color", "comment": "Pale agricultural green tint for table headers, active cards" },
+      "subtle": { "value": "#F4F6F0", "type": "color", "comment": "Alternate rows and secondary containers" }
+    },
+    "text": {
+      "primary": { "value": "#1B1F1A", "type": "color", "comment": "Primary text high contrast (WCAG AAA compliant)" },
+      "muted": { "value": "#5C6558", "type": "color", "comment": "Muted labels, metadata, secondary captions" },
+      "inverse": { "value": "#FFFFFF", "type": "color", "comment": "Text on dark green or gold" },
+      "link": { "value": "#1F5D2E", "type": "color", "comment": "Accessible hyperlink green" }
+    },
+    "status": {
+      "booked": { "value": "#1F5D2E", "label": "Booked / स्लॉट बुक" },
+      "arrived": { "value": "#0277BD", "label": "Arrived / केंद्र पर पहुंचे" },
+      "weighed": { "value": "#7B1FA2", "label": "Weighed / तौल संपन्न" },
+      "quality_check": { "value": "#E65100", "label": "Quality Check / गुणवत्ता जांच" },
+      "procured": { "value": "#2E7D32", "label": "Procured / उपार्जित" },
+      "payment": { "value": "#1B5E20", "label": "Payment Released / भुगतान जारी" },
+      "cancelled": { "value": "#C62828", "label": "Cancelled / रद्द" }
+    },
+    "border": {
+      "default": { "value": "#D9E2D2", "type": "color" },
+      "strong": { "value": "#B8C7AD", "type": "color" },
+      "gold": { "value": "#F3D28C", "type": "color" }
+    }
+  },
+  "spacing": {
+    "base": "8px",
+    "0": "0px",
+    "1": "4px",
+    "2": "8px",
+    "3": "12px",
+    "4": "16px",
+    "5": "20px",
+    "6": "24px",
+    "8": "32px",
+    "10": "40px",
+    "12": "48px",
+    "16": "64px"
+  },
+  "radius": {
+    "default": "6px",
+    "full": "9999px"
+  },
+  "typography": {
+    "font_family_heading": "'Merriweather', 'Mukta', 'Georgia', serif",
+    "font_family_body": "'Noto Sans', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    "font_size": {
+      "xs": "12px",
+      "sm": "14px",
+      "base": "16px",
+      "lg": "18px",
+      "xl": "20px",
+      "2xl": "24px",
+      "3xl": "30px",
+      "4xl": "36px"
+    },
+    "line_height": {
+      "tight": "1.25",
+      "normal": "1.5",
+      "hindi_relaxed": "1.65"
+    }
+  },
+  "shadows": {
+    "soft": "0 1px 3px rgba(31, 93, 46, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04)",
+    "card": "0 2px 6px rgba(31, 93, 46, 0.06), 0 1px 3px rgba(0, 0, 0, 0.05)",
+    "elevated": "0 4px 12px rgba(31, 93, 46, 0.12), 0 2px 4px rgba(0, 0, 0, 0.06)"
+  },
+  "components": {
+    "tap_target_min": "48px",
+    "utility_bar_height": "34px",
+    "bottom_nav_height": "56px",
+    "max_container_width": "1240px"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "short_name": "KisanQ",
+  "name": "KisanQ - Smart Mandi Slot Booking & Queue",
+  "description": "Book procurement slots, avoid long mandi lines, get live wait-time estimates and step-by-step SMS alerts.",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    },
+    {
+      "src": "/images/hero_farmer.webp",
+      "type": "image/webp",
+      "sizes": "192x192"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#FAF8F1",
+  "theme_color": "#1F5D2E",
+  "display": "standalone",
+  "orientation": "portrait"
+}
