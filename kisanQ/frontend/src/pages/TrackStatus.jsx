@@ -66,7 +66,10 @@ export default function TrackStatus({ initialToken, lang }) {
     if (!window.confirm(lang === 'hi' ? 'क्या आप इस बुकिंग को निरस्त करना चाहते हैं?' : 'Are you sure you want to cancel this booking?')) return;
 
     try {
-      const res = await fetch(`/api/v1/bookings/${bookingData.id}/cancel`, { method: 'POST' });
+      const res = await fetch(
+        `/api/v1/bookings/${bookingData.id}/cancel?token_or_code=${encodeURIComponent(bookingData.token_number)}`,
+        { method: 'POST' }
+      );
       if (res.ok) {
         alert(lang === 'hi' ? 'बुकिंग सफलतापूर्वक निरस्त कर दी गई है।' : 'Booking cancelled successfully.');
         handleSearch(bookingData.token_number);

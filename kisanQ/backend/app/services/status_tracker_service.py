@@ -1,13 +1,14 @@
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update, and_
 from sqlalchemy.ext.asyncio import AsyncSession
-from backend.app.models.models import Booking, StatusEvent, BookingStatus, Farmer, Centre
+from backend.app.models.models import Booking, StatusEvent, BookingStatus, Farmer, Centre, Slot
 from backend.app.services.audit_service import log_audit
 from backend.app.services.notify_engine import get_comms_provider
 from backend.app.services.queue_eta_service import recalculate_centre_queue, update_centre_ewma
 from backend.app.utils.security import decrypt_phone
+from backend.app.api.websocket import manager
 
 STAGE_SMS_TEMPLATES = {
     BookingStatus.ARRIVED.value: "किसानQ: टोकन {token} की केंद्र पर उपस्थिति दर्ज हो गई है। कृपया तौल कांटे (Weighbridge) की ओर बढ़ें।",
@@ -59,7 +60,10 @@ async def update_booking_status(
         arrived_res = await db.execute(arrived_stmt)
         arrived_ev = arrived_res.scalar_one_or_none()
         if arrived_ev and arrived_ev.timestamp:
-            elapsed_minutes = max(5.0, (datetime.now(timezone.utc) - arrived_ev.timestamp).total_seconds() / 60.0)
+            arrived_ts = arrived_ev.timestamp
+            if arrived_ts.tzinfo is None:
+                arrived_ts = arrived_ts.replace(tzinfo=timezone.utc)
+            elapsed_minutes = max(5.0, (datetime.now(timezone.utc) - arrived_ts).total_seconds() / 60.0)
             await update_centre_ewma(booking.centre_id, elapsed_minutes)
 
     # 3. Update Booking
@@ -100,6 +104,15 @@ async def update_booking_status(
 
     # 6. Recalculate live queue and wait-time ETA for centre
     await recalculate_centre_queue(db, booking.centre_id)
+    await manager.broadcast(
+        f"centre_{booking.centre_id}",
+        {
+            "type": "QUEUE_UPDATED",
+            "centre_id": booking.centre_id,
+            "booking_id": booking.id,
+            "status": new_status_enum.value,
+        },
+    )
 
     # 7. Send notification SMS
     comms = get_comms_provider()
@@ -110,3 +123,39 @@ async def update_booking_status(
         await comms.send_sms(db, phone_plain, sms_body)
 
     return booking
+
+
+async def cancel_booking_atomic(
+    db: AsyncSession,
+    booking_id: int,
+    reason: Optional[str] = "Cancelled by farmer",
+    updated_by: str = "farmer",
+    ip_address: str = "127.0.0.1",
+) -> Booking:
+    """
+    Atomically cancels a booking and releases its slot capacity exactly once.
+    Prevents duplicate cancellations from decrementing slot.booked_count twice.
+    """
+    booking = await db.get(Booking, booking_id)
+    if not booking:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
+    if booking.status == BookingStatus.CANCELLED:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Booking is already cancelled.")
+
+    # Release slot capacity in the same transaction before update_booking_status commits
+    await db.execute(
+        update(Slot)
+        .where(and_(Slot.id == booking.slot_id, Slot.booked_count > 0))
+        .values(booked_count=Slot.booked_count - 1)
+    )
+
+    return await update_booking_status(
+        db=db,
+        booking_id=booking_id,
+        to_status=BookingStatus.CANCELLED.value,
+        note=reason,
+        is_manual=True,
+        manual_reason=reason,
+        updated_by=updated_by,
+        ip_address=ip_address,
+    )

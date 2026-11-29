@@ -9,9 +9,16 @@ from backend.app.models.models import Booking, Slot, Centre, Farmer, StatusEvent
 from backend.app.schemas.schemas import StatusTransitionRequest
 from backend.app.services.status_tracker_service import update_booking_status
 from backend.app.services.queue_eta_service import recalculate_centre_queue, get_centre_ewma
-from backend.app.api.auth import get_current_user
+from backend.app.api.auth import require_role
 
 router = APIRouter(prefix="/staff", tags=["Staff Management"])
+
+def _ensure_centre_access(user: dict, centre_id: int) -> None:
+    if user.get("role") == "staff" and user.get("centre_id") is not None and user.get("centre_id") != centre_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Staff user is not authorized to access this centre."
+        )
 
 class OfflineSyncItem(BaseModel):
     booking_id: int
@@ -25,7 +32,12 @@ class OfflineSyncBatch(BaseModel):
     updates: List[OfflineSyncItem]
 
 @router.get("/board/{centre_id}")
-async def get_staff_board(centre_id: int, db: AsyncSession = Depends(get_db)):
+async def get_staff_board(
+    centre_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: dict = Depends(require_role(["staff", "admin"]))
+):
+    _ensure_centre_access(user, centre_id)
     centre = await db.get(Centre, centre_id)
     if not centre:
         raise HTTPException(status_code=404, detail="Centre not found.")
@@ -84,12 +96,13 @@ async def call_next_token(
     centre_id: int, 
     request: Request,
     db: AsyncSession = Depends(get_db),
-    user: Optional[dict] = Depends(get_current_user)
+    user: dict = Depends(require_role(["staff", "admin"]))
 ):
     """
     Picks the earliest BOOKED token and marks it ARRIVED.
     """
-    staff_name = user.get("username", "staff_operator") if user else "staff_operator"
+    _ensure_centre_access(user, centre_id)
+    staff_name = user.get("username", "staff_operator")
     
     # Find next BOOKED booking
     stmt = (
@@ -129,9 +142,14 @@ async def staff_update_status(
     payload: StatusTransitionRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    user: Optional[dict] = Depends(get_current_user)
+    user: dict = Depends(require_role(["staff", "admin"]))
 ):
-    staff_name = user.get("username", "staff_operator") if user else "staff_operator"
+    target_booking = await db.get(Booking, booking_id)
+    if not target_booking:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
+    _ensure_centre_access(user, target_booking.centre_id)
+
+    staff_name = user.get("username", "staff_operator")
     client_ip = request.client.host if request.client else "127.0.0.1"
 
     booking = await update_booking_status(
@@ -159,18 +177,23 @@ async def sync_offline_batch(
     batch: OfflineSyncBatch,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    user: Optional[dict] = Depends(get_current_user)
+    user: dict = Depends(require_role(["staff", "admin"]))
 ):
     """
     Accepts batch updates collected offline in IndexedDB and commits them sequentially.
     """
-    staff_name = user.get("username", "offline_sync_worker") if user else "offline_sync_worker"
+    _ensure_centre_access(user, batch.centre_id)
+    staff_name = user.get("username", "offline_sync_worker")
     client_ip = request.client.host if request.client else "127.0.0.1"
     synced = []
     errors = []
 
     for item in batch.updates:
         try:
+            target_booking = await db.get(Booking, item.booking_id)
+            if not target_booking:
+                raise HTTPException(status_code=404, detail="Booking not found.")
+            _ensure_centre_access(user, target_booking.centre_id)
             note = f"{item.note or ''} [Synced from Offline Cache, logged at {item.client_timestamp}]"
             b = await update_booking_status(
                 db=db,
@@ -193,7 +216,7 @@ async def sync_offline_batch(
         "errors": errors
     }
 
-@router.get("/audit-log")
+@router.get("/audit-log", dependencies=[Depends(require_role(["staff", "admin"]))])
 async def get_audit_log(
     limit: int = 50,
     db: AsyncSession = Depends(get_db)

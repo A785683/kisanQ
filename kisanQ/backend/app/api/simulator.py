@@ -1,14 +1,17 @@
 from typing import List, Optional
 from datetime import date, datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select, and_, desc
 from sqlalchemy.ext.asyncio import AsyncSession
+from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.models.models import Centre, Slot, Booking, Message, BookingStatus
 from backend.app.schemas.schemas import InboundSMS, InboundIVR, CommsMessageResponse
 from backend.app.services.slot_service import book_slot_atomic
-from backend.app.services.status_tracker_service import update_booking_status
+from backend.app.services.status_tracker_service import cancel_booking_atomic
 from backend.app.services.notify_engine import get_comms_provider
+from backend.app.utils.security import mask_phone
+from backend.app.api.auth import get_current_user
 
 router = APIRouter(prefix="/simulator", tags=["SMS & IVR Simulator"])
 
@@ -158,16 +161,19 @@ async def handle_inbound_sms(payload: InboundSMS, db: AsyncSession = Depends(get
             await comms.send_sms(db, phone, reply)
             return {"reply": reply}
 
-        await update_booking_status(
-            db=db,
-            booking_id=b.id,
-            to_status=BookingStatus.CANCELLED.value,
-            note="Cancelled via SMS command",
-            is_manual=True,
-            manual_reason="Farmer SMS request",
-            updated_by="sms_gateway"
-        )
-        reply = f"किसानQ: आपका टोकन {token} सफलतापूर्वक निरस्त कर दिया गया है।"
+        try:
+            await cancel_booking_atomic(
+                db=db,
+                booking_id=b.id,
+                reason="Cancelled via SMS command",
+                updated_by="sms_gateway"
+            )
+            reply = f"किसानQ: आपका टोकन {token} सफलतापूर्वक निरस्त कर दिया गया है।"
+        except HTTPException as exc:
+            if exc.status_code == status.HTTP_400_BAD_REQUEST:
+                reply = f"किसानQ: आपका टोकन {token} पहले ही निरस्त किया जा चुका है।"
+            else:
+                reply = f"टोकन {token} निरस्त करने में त्रुटि: {exc.detail}"
         await comms.send_sms(db, phone, reply)
         return {"reply": reply}
 
@@ -223,8 +229,22 @@ async def handle_inbound_ivr(payload: InboundIVR, db: AsyncSession = Depends(get
 async def get_simulator_messages(
     phone: Optional[str] = None,
     limit: int = 30,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    user: Optional[dict] = Depends(get_current_user)
 ):
+    role = user.get("role") if user else None
+    if not user:
+        if settings.COMMS_PROVIDER != "mock":
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+        if not phone or len("".join(filter(str.isdigit, phone))[-10:]) != 10:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A valid 10-digit phone is required.")
+    elif role == "farmer":
+        user_phone = "".join(filter(str.isdigit, user.get("phone", "")))[-10:]
+        requested = "".join(filter(str.isdigit, phone))[-10:] if phone else user_phone
+        if requested != user_phone:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot view another farmer's messages.")
+        phone = user_phone
+
     query = select(Message)
     if phone:
         clean = "".join(filter(str.isdigit, phone))[-10:]
@@ -232,4 +252,15 @@ async def get_simulator_messages(
     query = query.order_by(desc(Message.timestamp)).limit(limit)
     res = await db.execute(query)
     messages = res.scalars().all()
-    return list(reversed(messages))
+    return [
+        CommsMessageResponse(
+            id=m.id,
+            phone=mask_phone(m.phone),
+            channel=m.channel,
+            direction=m.direction,
+            content=m.content,
+            status=m.status,
+            timestamp=m.timestamp,
+        )
+        for m in reversed(messages)
+    ]

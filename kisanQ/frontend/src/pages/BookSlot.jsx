@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  CalendarCheck, Warehouse, Wheat, Scale, Clock, 
+import {
+  CalendarCheck, Warehouse, Wheat, Scale, Clock,
   CheckCircle, AlertCircle, ArrowRight, User, Phone, Check
 } from 'lucide-react';
 
@@ -11,15 +11,20 @@ export default function BookSlot({ preselectedCentre, onBookingComplete, lang })
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [selectedSlotId, setSelectedSlotId] = useState(null);
 
+  const getLocalDateString = () => {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
   // Form fields
   const [farmerName, setFarmerName] = useState('');
   const [phone, setPhone] = useState('');
   const [crop, setCrop] = useState('Wheat');
   const [quantity, setQuantity] = useState(40.0);
-  const [targetDate, setTargetDate] = useState(() => {
-    const d = new Date();
-    return d.toISOString().split('T')[0];
-  });
+  const [targetDate, setTargetDate] = useState(getLocalDateString);
 
   // Submission & Confirmation state
   const [submitting, setSubmitting] = useState(false);
@@ -118,7 +123,7 @@ export default function BookSlot({ preselectedCentre, onBookingComplete, lang })
           {lang === 'hi' ? 'मंडी स्लॉट बुक करें' : 'Book Procurement Slot'}
         </h1>
         <p className="text-xs sm:text-sm text-[#5C6558] mt-1">
-          {lang === 'hi' 
+          {lang === 'hi'
             ? 'अपनी सुविधानुसार समय चुनें। डेटाबेस रो-लॉक द्वारा शत-प्रतिशत स्लॉट गारंटी।'
             : 'Select appointment slot with row-locked atomic capacity guarantee. Zero double booking.'
           }
@@ -171,7 +176,7 @@ export default function BookSlot({ preselectedCentre, onBookingComplete, lang })
           <div className="bg-[#EEF4E6] border border-[#6FA83A] rounded p-3 max-w-md mx-auto text-xs text-[#1F5D2E] flex items-center gap-2">
             <CheckCircle className="w-5 h-5 text-[#2E7D32] flex-shrink-0" />
             <p className="text-left">
-              {lang === 'hi' 
+              {lang === 'hi'
                 ? 'पुष्टि SMS सिम्युलेटर (/simulator) तथा आपके मोबाइल पर भेज दिया गया है।'
                 : 'Confirmation SMS dispatched to simulator (/simulator) and mobile.'
               }
@@ -268,7 +273,7 @@ export default function BookSlot({ preselectedCentre, onBookingComplete, lang })
               <input
                 type="date"
                 value={targetDate}
-                min={new Date().toISOString().split('T')[0]}
+                min={getLocalDateString()}
                 onChange={(e) => setTargetDate(e.target.value)}
                 className="bg-[#FAF8F1] border border-[#B8C7AD] rounded px-3 py-1 text-xs font-bold text-[#1F5D2E]"
               />
@@ -293,23 +298,21 @@ export default function BookSlot({ preselectedCentre, onBookingComplete, lang })
                       type="button"
                       disabled={isFull}
                       onClick={() => setSelectedSlotId(s.id)}
-                      className={`p-3 rounded border text-left transition-all ${
-                        isFull
+                      className={`p-3 rounded border text-left transition-all ${isFull
                           ? 'bg-gray-100 border-gray-300 text-gray-400 cursor-not-allowed opacity-60'
                           : isSelected
-                          ? 'bg-[#1F5D2E] text-white border-[#1F5D2E] shadow-md ring-2 ring-[#E0A526]'
-                          : 'bg-[#FAF8F1] text-[#1B1F1A] border-[#B8C7AD] hover:border-[#1F5D2E]'
-                      }`}
+                            ? 'bg-[#1F5D2E] text-white border-[#1F5D2E] shadow-md ring-2 ring-[#E0A526]'
+                            : 'bg-[#FAF8F1] text-[#1B1F1A] border-[#B8C7AD] hover:border-[#1F5D2E]'
+                        }`}
                     >
                       <div className="flex justify-between items-center text-xs font-bold">
                         <span>{s.start_time.slice(0, 5)} - {s.end_time.slice(0, 5)}</span>
-                        <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${
-                          isFull 
-                            ? 'bg-red-100 text-red-700' 
-                            : isSelected 
-                            ? 'bg-[#E0A526] text-[#1B1F1A]' 
-                            : 'bg-[#EEF4E6] text-[#2E7D32]'
-                        }`}>
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${isFull
+                            ? 'bg-red-100 text-red-700'
+                            : isSelected
+                              ? 'bg-[#E0A526] text-[#1B1F1A]'
+                              : 'bg-[#EEF4E6] text-[#2E7D32]'
+                          }`}>
                           {isFull ? 'FULL' : `${s.available_capacity}/${s.total_capacity} Left`}
                         </span>
                       </div>
@@ -375,7 +378,7 @@ export default function BookSlot({ preselectedCentre, onBookingComplete, lang })
               )}
             </button>
             <p className="text-[11px] text-[#5C6558] text-center mt-2">
-              {lang === 'hi' 
+              {lang === 'hi'
                 ? 'बुकिंग होते ही टोकन नंबर व विवरण तुरंत आपके मोबाइल पर SMS द्वारा भेजा जाएगा।'
                 : 'Confirmation token and instructions will be sent via SMS immediately.'
               }

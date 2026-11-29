@@ -7,9 +7,9 @@ from backend.app.database import get_db
 from backend.app.models.models import Booking, Slot, Centre, Farmer, StatusEvent, BookingStatus
 from backend.app.schemas.schemas import BookingCreate, BookingResponse, StatusEventResponse
 from backend.app.services.slot_service import book_slot_atomic
-from backend.app.services.status_tracker_service import update_booking_status
+from backend.app.services.status_tracker_service import cancel_booking_atomic
 from backend.app.utils.security import hash_phone, mask_phone
-from backend.app.api.auth import get_current_user
+from backend.app.api.auth import get_current_user, require_role
 
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
 
@@ -104,8 +104,26 @@ async def track_booking(token_or_code: str, db: AsyncSession = Depends(get_db)):
     }
 
 @router.get("/by-phone")
-async def list_farmer_bookings(phone: str, db: AsyncSession = Depends(get_db)):
-    cleaned_phone = "".join(filter(str.isdigit, phone))[-10:]
+async def list_farmer_bookings(
+    phone: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+    user: dict = Depends(require_role(["farmer", "staff", "admin"]))
+):
+    role = user.get("role")
+    if role == "farmer":
+        user_phone = "".join(filter(str.isdigit, user.get("phone", "")))[-10:]
+        requested_phone = "".join(filter(str.isdigit, phone))[-10:] if phone else user_phone
+        if not requested_phone or requested_phone != user_phone:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Farmers can only view their own bookings."
+            )
+        cleaned_phone = user_phone
+    else:
+        if not phone:
+            raise HTTPException(status_code=400, detail="Phone parameter is required.")
+        cleaned_phone = "".join(filter(str.isdigit, phone))[-10:]
+
     p_hash = hash_phone(cleaned_phone)
 
     stmt = (
@@ -116,6 +134,9 @@ async def list_farmer_bookings(phone: str, db: AsyncSession = Depends(get_db)):
         .where(Farmer.phone_hash == p_hash)
         .order_by(Booking.created_at.desc())
     )
+    if role == "staff" and user.get("centre_id") is not None:
+        stmt = stmt.where(Booking.centre_id == user.get("centre_id"))
+
     result = await db.execute(stmt)
     rows = result.all()
 
@@ -125,21 +146,39 @@ async def list_farmer_bookings(phone: str, db: AsyncSession = Depends(get_db)):
 async def cancel_booking(
     booking_id: int, 
     reason: Optional[str] = "Cancelled by farmer",
-    db: AsyncSession = Depends(get_db)
+    token_or_code: Optional[str] = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    user: Optional[dict] = Depends(get_current_user)
 ):
-    booking = await update_booking_status(
+    existing = await db.get(Booking, booking_id)
+    if not existing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
+
+    role = user.get("role") if user else None
+    updated_by = "farmer"
+    if role == "admin":
+        updated_by = user.get("username", "admin")
+    elif role == "staff":
+        if user.get("centre_id") is not None and user.get("centre_id") != existing.centre_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff user is not authorized for this centre.")
+        updated_by = user.get("username", "staff")
+    elif role == "farmer":
+        if existing.farmer_id != user.get("farmer_id"):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to cancel another farmer's booking.")
+        updated_by = user.get("sub", "farmer")
+    else:
+        cleaned = (token_or_code or "").strip().upper()
+        if not cleaned or cleaned not in (existing.token_number, existing.booking_code):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication or matching token_or_code is required to cancel this booking."
+            )
+
+    await cancel_booking_atomic(
         db=db,
         booking_id=booking_id,
-        to_status=BookingStatus.CANCELLED.value,
-        note=reason,
-        is_manual=True,
-        manual_reason=reason,
-        updated_by="farmer"
+        reason=reason,
+        updated_by=updated_by
     )
-    # Release slot capacity
-    slot = await db.get(Slot, booking.slot_id)
-    if slot and slot.booked_count > 0:
-        slot.booked_count -= 1
-        await db.commit()
 
     return {"success": True, "message": "Booking successfully cancelled."}

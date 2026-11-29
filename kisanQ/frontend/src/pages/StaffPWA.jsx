@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  ShieldCheck, Users, PhoneCall, Check, Clock, AlertTriangle, 
-  WifiOff, RefreshCw, LogIn, Scale, Shield, FileCheck2, 
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  ShieldCheck, Users, PhoneCall, Check, Clock, AlertTriangle,
+  WifiOff, RefreshCw, LogIn, Scale, Shield, FileCheck2,
   IndianRupee, Sliders, History, Sparkles, UserCheck
 } from 'lucide-react';
 import { addPendingUpdate, getPendingUpdates, clearPendingUpdates } from '../utils/indexedDB';
@@ -16,8 +16,11 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
   // Staff board state
   const [board, setBoard] = useState(null);
   const [loadingBoard, setLoadingBoard] = useState(false);
+  const [boardError, setBoardError] = useState('');
   const [activeTab, setActiveTab] = useState('queue'); // 'queue', 'capacity', 'audit'
   const [auditLogs, setAuditLogs] = useState([]);
+  const [centres, setCentres] = useState([]);
+  const [selectedCentreId, setSelectedCentreId] = useState(() => staffUser?.centre_id || null);
 
   // Manual entry modal
   const [manualModalOpen, setManualModalOpen] = useState(false);
@@ -47,28 +50,131 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
     };
   }, []);
 
-  const centreId = staffUser?.centre_id || 1;
+  const isAdmin = staffUser?.role === 'admin';
+  const centreId = isAdmin ? selectedCentreId : (staffUser?.centre_id ?? null);
+  const wsRef = useRef(null);
 
+  // Sync selectedCentreId when staffUser changes
   useEffect(() => {
-    if (staffUser) {
-      loadBoard();
+    if (!staffUser) {
+      setSelectedCentreId(null);
+      setBoard(null);
+      setBoardError('');
+      return;
+    }
+    if (staffUser.role === 'admin') {
+      fetch('/api/v1/centres')
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error('Failed to load centres'))))
+        .then((data) => {
+          setCentres(data);
+          setSelectedCentreId((prev) => prev || staffUser.centre_id || (data[0]?.id ?? null));
+        })
+        .catch((e) => setBoardError(e.message || 'Unable to load centres.'));
+    } else {
+      setSelectedCentreId(staffUser.centre_id ?? null);
     }
   }, [staffUser]);
 
-  const loadBoard = async () => {
+  const loadBoard = useCallback(async () => {
+    if (!staffUser) return;
+    if (!centreId) {
+      if (!isAdmin) {
+        setBoardError(lang === 'hi' ? 'इस स्टाफ खाते को कोई मंडी केंद्र आवंटित नहीं है।' : 'No centre assigned to this staff account.');
+      }
+      return;
+    }
     setLoadingBoard(true);
     try {
-      const res = await fetch(`/api/v1/staff/board/${centreId}`);
-      if (res.ok) {
-        const data = await res.json();
-        setBoard(data);
+      const res = await fetch(`/api/v1/staff/board/${centreId}`, {
+        headers: {
+          'Authorization': `Bearer ${staffUser?.access_token || ''}`
+        }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `Failed to load staff board (${res.status})`);
       }
+      setBoard(data);
+      setBoardError('');
     } catch (e) {
-      console.warn('Network request failed, offline mode:', e);
+      console.warn('Board fetch failed:', e);
+      setBoardError(e.message || 'Failed to load staff board.');
     } finally {
       setLoadingBoard(false);
     }
-  };
+  }, [staffUser, centreId, isAdmin, lang]);
+
+  useEffect(() => {
+    if (staffUser && centreId) {
+      loadBoard();
+    }
+  }, [staffUser, centreId, loadBoard]);
+
+  // Real-time WebSocket subscription + 12s polling fallback
+  useEffect(() => {
+    if (!staffUser || !centreId) return;
+
+    let isUnmounted = false;
+    let reconnectTimer = null;
+    let heartbeatTimer = null;
+
+    const connectWebSocket = () => {
+      if (isUnmounted || !navigator.onLine) return;
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws/queue/${centreId}`;
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        heartbeatTimer = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send('ping');
+          }
+        }, 25000);
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'QUEUE_UPDATED') {
+            loadBoard();
+          }
+        } catch {
+          // ignore malformed messages
+        }
+      };
+
+      ws.onclose = () => {
+        if (heartbeatTimer) clearInterval(heartbeatTimer);
+        if (!isUnmounted) {
+          reconnectTimer = setTimeout(connectWebSocket, 3000);
+        }
+      };
+
+      ws.onerror = () => {
+        ws.close();
+      };
+    };
+
+    connectWebSocket();
+
+    const pollTimer = setInterval(() => {
+      if (navigator.onLine) {
+        loadBoard();
+      }
+    }, 12000);
+
+    return () => {
+      isUnmounted = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      clearInterval(pollTimer);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [staffUser, centreId, loadBoard]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -152,11 +258,14 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
           manual_reason: reason
         })
       });
-      if (res.ok) {
-        loadBoard();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `Status update failed (${res.status})`);
       }
+      setBoardError('');
+      loadBoard();
     } catch (e) {
-      alert('Update failed: ' + e.message);
+      setBoardError(e.message || 'Status update failed.');
     }
   };
 
@@ -164,6 +273,10 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
   const syncOfflineData = async () => {
     const pending = await getPendingUpdates();
     if (pending.length === 0) return;
+    if (!centreId) {
+      setBoardError(lang === 'hi' ? 'ऑफ़लाइन सिंक के लिए केंद्र चयन आवश्यक है।' : 'Centre selection is required for offline sync.');
+      return;
+    }
 
     setSyncing(true);
     try {
@@ -178,13 +291,17 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
           updates: pending
         })
       });
-      if (res.ok) {
-        await clearPendingUpdates();
-        setPendingSyncCount(0);
-        loadBoard();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `Offline sync failed (${res.status})`);
       }
+      await clearPendingUpdates();
+      setPendingSyncCount(0);
+      setBoardError('');
+      loadBoard();
     } catch (e) {
       console.error('Offline sync failed:', e);
+      setBoardError(e.message || 'Offline sync failed.');
     } finally {
       setSyncing(false);
     }
@@ -192,13 +309,20 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
 
   const loadAuditLogs = async () => {
     try {
-      const res = await fetch('/api/v1/staff/audit-log?limit=30');
-      if (res.ok) {
-        const data = await res.json();
-        setAuditLogs(data);
+      const res = await fetch('/api/v1/staff/audit-log?limit=30', {
+        headers: {
+          'Authorization': `Bearer ${staffUser?.access_token || ''}`
+        }
+      });
+      const data = await res.json().catch(() => ([]));
+      if (!res.ok) {
+        throw new Error(data.detail || `Failed to load audit logs (${res.status})`);
       }
+      setAuditLogs(data);
+      setBoardError('');
     } catch (e) {
       console.error(e);
+      setBoardError(e.message || 'Failed to load audit logs.');
     }
   };
 
@@ -301,15 +425,48 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
         </div>
       )}
 
+      {/* Error Banner */}
+      {boardError && (
+        <div className="mb-4 bg-red-50 border-l-4 border-red-600 text-red-800 px-4 py-3 rounded shadow-xs flex justify-between items-center gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-600 flex-shrink-0" />
+            <span>{boardError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBoardError('')}
+            className="font-bold text-red-700 hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Staff Header */}
       <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 bg-[#1F5D2E] text-white rounded p-4 sm:p-6 mb-6 shadow-md">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-[#E0A526]">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#E0A526]">
             <UserCheck className="w-4 h-4" />
-            <span>{board?.centre?.name_hi || 'इंदौर मंडी केंद्र'}</span>
-            <span className="font-mono bg-[#164522] px-1.5 py-0.5 rounded text-[11px] text-white">
-              {board?.centre?.code || 'KQ-MP-IND-01'}
-            </span>
+            <span>{board?.centre?.name_hi || (lang === 'hi' ? 'मंडी केंद्र' : 'Mandi Centre')}</span>
+            {board?.centre?.code && (
+              <span className="font-mono bg-[#164522] px-1.5 py-0.5 rounded text-[11px] text-white">
+                {board.centre.code}
+              </span>
+            )}
+            {isAdmin && centres.length > 0 && (
+              <select
+                aria-label="Select Procurement Centre"
+                value={selectedCentreId || ''}
+                onChange={(e) => setSelectedCentreId(Number(e.target.value))}
+                className="bg-[#164522] text-white border border-[#E0A526]/60 rounded px-2 py-0.5 text-[11px] font-medium"
+              >
+                {centres.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.code} - {c.name_en}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <h1 className="text-xl sm:text-2xl font-bold font-serif mt-1">
             {lang === 'hi' ? 'लाइव कतार संचालन बोर्ड' : 'Live Queue Operations Board'}
@@ -335,17 +492,15 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
       <div className="flex border-b border-[#D9E2D2] mb-6 text-xs font-bold">
         <button
           onClick={() => setActiveTab('queue')}
-          className={`pb-3 px-4 border-b-2 transition-colors ${
-            activeTab === 'queue' ? 'border-[#1F5D2E] text-[#1F5D2E]' : 'border-transparent text-[#5C6558]'
-          }`}
+          className={`pb-3 px-4 border-b-2 transition-colors ${activeTab === 'queue' ? 'border-[#1F5D2E] text-[#1F5D2E]' : 'border-transparent text-[#5C6558]'
+            }`}
         >
           {lang === 'hi' ? 'लाइव कतार (Live Queue)' : 'Live Queue'}
         </button>
         <button
           onClick={() => { setActiveTab('audit'); loadAuditLogs(); }}
-          className={`pb-3 px-4 border-b-2 transition-colors ${
-            activeTab === 'audit' ? 'border-[#1F5D2E] text-[#1F5D2E]' : 'border-transparent text-[#5C6558]'
-          }`}
+          className={`pb-3 px-4 border-b-2 transition-colors ${activeTab === 'audit' ? 'border-[#1F5D2E] text-[#1F5D2E]' : 'border-transparent text-[#5C6558]'
+            }`}
         >
           {lang === 'hi' ? 'ऑडिट लॉग (Audit Log)' : 'Audit Trail'}
         </button>
@@ -377,7 +532,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
           <div className="bg-white rounded border border-[#B8C7AD] shadow-xs overflow-hidden">
             <div className="p-3 bg-[#EEF4E6] border-b border-[#B8C7AD] flex justify-between items-center text-xs font-bold text-[#1F5D2E]">
               <span>{lang === 'hi' ? 'कतारबद्ध टोकन एवं त्वरित स्थिति अद्यतन' : 'Queue Tokens & One-Tap Actions'}</span>
-              <button 
+              <button
                 onClick={loadBoard}
                 className="flex items-center gap-1 text-[#2E7D32] hover:text-[#1F5D2E]"
               >
@@ -393,7 +548,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
             ) : (
               <div className="divide-y divide-[#E5ECD9]">
                 {board.queue.map((item, idx) => (
-                  <div 
+                  <div
                     key={item.booking_id}
                     className="p-4 flex flex-col lg:flex-row justify-between lg:items-center gap-3 hover:bg-[#FAF8F1] transition-colors"
                   >
@@ -407,13 +562,12 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
                           <span className="font-mono font-black text-sm sm:text-base text-[#1F5D2E]">
                             {item.token_number}
                           </span>
-                          <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${
-                            item.status === 'ARRIVED' ? 'bg-blue-100 text-blue-800' :
-                            item.status === 'WEIGHED' ? 'bg-purple-100 text-purple-800' :
-                            item.status === 'QUALITY_CHECK' ? 'bg-amber-100 text-amber-800' :
-                            item.status === 'PROCURED' ? 'bg-green-100 text-green-800' :
-                            'bg-gray-100 text-gray-800'
-                          }`}>
+                          <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${item.status === 'ARRIVED' ? 'bg-blue-100 text-blue-800' :
+                              item.status === 'WEIGHED' ? 'bg-purple-100 text-purple-800' :
+                                item.status === 'QUALITY_CHECK' ? 'bg-amber-100 text-amber-800' :
+                                  item.status === 'PROCURED' ? 'bg-green-100 text-green-800' :
+                                    'bg-gray-100 text-gray-800'
+                            }`}>
                             {item.status}
                           </span>
                         </div>

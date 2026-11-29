@@ -6,10 +6,57 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.database import get_db
 from backend.app.models.models import Centre, Slot, Booking, Message, BookingStatus
 from backend.app.schemas.schemas import DashboardKPIs
+from backend.app.api.auth import require_role
 
 router = APIRouter(prefix="/admin", tags=["Admin & Analytics"])
 
-@router.get("/kpis", response_model=DashboardKPIs)
+
+@router.get("/public-stats")
+async def get_public_homepage_stats(db: AsyncSession = Depends(get_db)):
+    """Safe aggregate statistics for the public homepage tiles."""
+    today = date.today()
+    centres_res = await db.execute(select(Centre).where(Centre.is_active == True))
+    all_centres = centres_res.scalars().all()
+
+    slots_res = await db.execute(select(Slot).where(Slot.date == today))
+    today_slots = slots_res.scalars().all()
+    total_cap_today = sum(s.total_capacity for s in today_slots)
+    booked_today = sum(s.booked_count for s in today_slots)
+    avail_today = max(0, total_cap_today - booked_today)
+
+    waiting_res = await db.execute(
+        select(func.count(Booking.id)).where(
+            Booking.status.in_([BookingStatus.BOOKED, BookingStatus.ARRIVED])
+        )
+    )
+    served_res = await db.execute(
+        select(func.count(Booking.id)).where(
+            Booking.status.in_([BookingStatus.WEIGHED, BookingStatus.QUALITY_CHECK])
+        )
+    )
+    procured_res = await db.execute(
+        select(Booking).where(
+            and_(
+                Booking.status.in_([BookingStatus.PROCURED, BookingStatus.PAYMENT]),
+                Booking.updated_at >= datetime.combine(today, datetime.min.time(), tzinfo=timezone.utc)
+            )
+        )
+    )
+    procured_bookings = procured_res.scalars().all()
+
+    return {
+        "total_centres": len(all_centres),
+        "active_districts": len(set(c.district for c in all_centres)),
+        "slots_today_available": avail_today,
+        "slots_today_booked": booked_today,
+        "queue_waiting": waiting_res.scalar() or 0,
+        "queue_being_served": served_res.scalar() or 0,
+        "procured_today_quintals": round(sum(b.quantity_quintals for b in procured_bookings), 1),
+        "procured_today_farmers": len(procured_bookings),
+    }
+
+
+@router.get("/kpis", response_model=DashboardKPIs, dependencies=[Depends(require_role(["admin"]))])
 async def get_dashboard_kpis(db: AsyncSession = Depends(get_db)):
     today = date.today()
 
@@ -99,7 +146,7 @@ async def get_dashboard_kpis(db: AsyncSession = Depends(get_db)):
         centres_breakdown=centre_breakdown
     )
 
-@router.get("/charts")
+@router.get("/charts", dependencies=[Depends(require_role(["admin"]))])
 async def get_chart_analytics(db: AsyncSession = Depends(get_db)):
     """Provides structured data for charts in the Admin Dashboard."""
     # 7-day trend
