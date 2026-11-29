@@ -4,29 +4,67 @@ import {
   Warehouse, CheckCircle, Clock, Percent, AlertCircle
 } from 'lucide-react';
 
-export default function AdminDashboard({ lang }) {
+export default function AdminDashboard({ lang, staffUser, onNavigateStaff }) {
   const [kpis, setKpis] = useState(null);
   const [charts, setCharts] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
 
   useEffect(() => {
+    if (!staffUser || staffUser.role !== 'admin') {
+      setLoading(false);
+      setAuthError(
+        lang === 'hi'
+          ? 'प्रशासनिक डैशबोर्ड देखने के लिए एडमिन लॉगिन आवश्यक है।'
+          : 'Admin login is required to view administrative analytics.'
+      );
+      return;
+    }
+
+    setAuthError('');
+    setLoading(true);
+    const headers = { Authorization: `Bearer ${staffUser.access_token}` };
     Promise.all([
-      fetch('/api/v1/admin/kpis').then(r => r.json()),
-      fetch('/api/v1/admin/charts').then(r => r.json())
+      fetch('/api/v1/admin/kpis', { headers }).then((r) =>
+        r.ok ? r.json() : Promise.reject(new Error(`KPI request failed (${r.status})`))
+      ),
+      fetch('/api/v1/admin/charts', { headers }).then((r) =>
+        r.ok ? r.json() : Promise.reject(new Error(`Charts request failed (${r.status})`))
+      )
     ])
       .then(([kpisData, chartsData]) => {
         setKpis(kpisData);
         setCharts(chartsData);
       })
-      .catch(console.error)
+      .catch((err) => setAuthError(err.message || 'Failed to load analytics'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [staffUser, lang]);
 
   if (loading) {
     return (
       <div className="max-w-7xl mx-auto px-4 py-16 text-center text-xs text-[#5C6558]">
         <div className="w-8 h-8 border-3 border-[#1F5D2E] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
         {lang === 'hi' ? 'डैशबोर्ड डेटा लोड हो रहा है...' : 'Loading analytics dashboard...'}
+      </div>
+    );
+  }
+
+  if (authError) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
+        <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded p-6 text-xs space-y-3">
+          <AlertCircle className="w-8 h-8 text-amber-600 mx-auto" />
+          <p className="font-bold text-sm">{authError}</p>
+          {onNavigateStaff && (
+            <button
+              type="button"
+              onClick={onNavigateStaff}
+              className="bg-[#1F5D2E] hover:bg-[#164522] text-white font-bold px-5 py-2 rounded text-xs"
+            >
+              {lang === 'hi' ? 'स्टाफ / एडमिन लॉगिन पर जाएं' : 'Go to Staff / Admin Login'}
+            </button>
+          )}
+        </div>
       </div>
     );
   }

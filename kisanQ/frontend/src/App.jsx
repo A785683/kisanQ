@@ -42,10 +42,12 @@ export default function App() {
   const t = translations[lang] || translations.hi;
 
   useEffect(() => {
-    fetch('/api/v1/admin/kpis')
-      .then((res) => res.json())
-      .then((data) => setKpis(data))
-      .catch((err) => console.log('KPI fetch notice:', err));
+    fetch('/api/v1/admin/public-stats')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setKpis(data);
+      })
+      .catch((err) => console.log('Public stats fetch notice:', err));
   }, []);
 
   const handleStaffLogin = (user) => {
@@ -164,7 +166,11 @@ export default function App() {
         )}
 
         {currentTab === 'dashboard' && (
-          <AdminDashboard lang={lang} />
+          <AdminDashboard
+            lang={lang}
+            staffUser={staffUser}
+            onNavigateStaff={() => setCurrentTab('staff')}
+          />
         )}
 
         {currentTab === 'grievance' && (

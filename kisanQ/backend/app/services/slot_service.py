@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.models.models import Slot, Booking, Farmer, Centre, StatusEvent, BookingStatus
 from backend.app.services.notify_engine import get_comms_provider
 from backend.app.services.audit_service import log_audit
+from backend.app.services.queue_eta_service import recalculate_centre_queue
+from backend.app.api.websocket import manager
 from backend.app.utils.security import encrypt_phone, hash_phone, mask_phone
 from backend.app.database import engine
 
@@ -160,5 +162,17 @@ async def book_slot_atomic(
         f"स्थिति जांचें: STATUS {token_number} लिखकर 56161 पर भेजें।"
     )
     await comms.send_sms(db, cleaned_phone, sms_text)
+
+    # 8. Refresh queue cache/ETAs and notify connected staff dashboards after commit
+    await recalculate_centre_queue(db, centre.id)
+    await manager.broadcast(
+        f"centre_{centre.id}",
+        {
+            "type": "QUEUE_UPDATED",
+            "centre_id": centre.id,
+            "booking_id": booking.id,
+            "token_number": token_number,
+        },
+    )
 
     return booking

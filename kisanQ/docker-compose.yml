@@ -14,7 +14,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d kisanq"]
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d kisanq" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -28,7 +28,7 @@ services:
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -40,10 +40,12 @@ services:
     container_name: kisanq_api
     restart: always
     environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
       DATABASE_URL: postgresql+asyncpg://postgres:postgrespassword2026@postgres:5432/kisanq
       REDIS_URL: redis://redis:6379/0
-      SECRET_KEY: kisanq-hackathon-2026-super-secret-jwt-key-987654321
-      COMMS_PROVIDER: mock
+      SECRET_KEY: ${SECRET_KEY:-kisanq-hackathon-2026-super-secret-jwt-key-987654321}
+      PHONE_ENCRYPTION_KEY: ${PHONE_ENCRYPTION_KEY:-bW9jay1rZXktZm9yLXBob25lLWVuY3J5cHRpb24tMTI=}
+      COMMS_PROVIDER: ${COMMS_PROVIDER:-mock}
       EWMA_ALPHA: 0.3
     ports:
       - "8000:8000"
