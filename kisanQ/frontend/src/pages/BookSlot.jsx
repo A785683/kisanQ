@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiUrl } from '../utils/api';
 import {
   CalendarCheck, Warehouse, Wheat, Scale, Clock,
   CheckCircle, AlertCircle, ArrowRight, User, Phone, Check
@@ -33,7 +34,7 @@ export default function BookSlot({ preselectedCentre, onBookingComplete, lang, f
 
   // Fetch centres list
   useEffect(() => {
-    fetch('/api/v1/centres')
+    fetch(apiUrl('/api/v1/centres'))
       .then((r) => r.json())
       .then((data) => {
         setCentres(data);
@@ -49,7 +50,7 @@ export default function BookSlot({ preselectedCentre, onBookingComplete, lang, f
     if (!selectedCentreId) return;
     setLoadingSlots(true);
     setSelectedSlotId(null);
-    fetch(`/api/v1/slots?centre_id=${selectedCentreId}&slot_date=${targetDate}`)
+    fetch(apiUrl(`/api/v1/slots?centre_id=${selectedCentreId}&slot_date=${targetDate}`))
       .then((r) => r.json())
       .then((data) => {
         setSlots(data);
@@ -87,7 +88,7 @@ export default function BookSlot({ preselectedCentre, onBookingComplete, lang, f
       if (farmerUser?.access_token) {
         headers['Authorization'] = `Bearer ${farmerUser.access_token}`;
       }
-      const res = await fetch('/api/v1/bookings', {
+      const res = await fetch(apiUrl('/api/v1/bookings'), {
         method: 'POST',
         headers,
         body: JSON.stringify({

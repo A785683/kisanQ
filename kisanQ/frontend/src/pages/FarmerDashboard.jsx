@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiUrl } from '../utils/api';
 import {
   User, MapPin, Calendar, Clock, Package, ShieldCheck,
   TrendingUp, CheckCircle2, AlertCircle, RefreshCw, XCircle,
@@ -63,8 +64,8 @@ export default function FarmerDashboard({
     setError('');
     try {
       const [profRes, bookRes] = await Promise.all([
-        fetch('/api/v1/farmers/me', { headers: authHeaders() }),
-        fetch('/api/v1/bookings/my', { headers: authHeaders() }),
+        fetch(apiUrl('/api/v1/farmers/me'), { headers: authHeaders() }),
+        fetch(apiUrl('/api/v1/bookings/my'), { headers: authHeaders() }),
       ]);
 
       if (profRes.ok) {
@@ -111,7 +112,7 @@ export default function FarmerDashboard({
       return;
     }
     try {
-      const res = await fetch(`/api/v1/bookings/${b.id}/cancel`, {
+      const res = await fetch(apiUrl(`/api/v1/bookings/${b.id}/cancel`), {
         method: 'POST',
         headers: authHeaders(),
       });
@@ -132,7 +133,7 @@ export default function FarmerDashboard({
     setError('');
     setSuccessMsg('');
     try {
-      const res = await fetch('/api/v1/farmers/me', {
+      const res = await fetch(apiUrl('/api/v1/farmers/me'), {
         method: 'PATCH',
         headers: authHeaders(),
         body: JSON.stringify(editForm),
@@ -160,7 +161,7 @@ export default function FarmerDashboard({
     }
     setPhoneLoading(true);
     try {
-      const res = await fetch('/api/v1/farmers/request-phone-change', {
+      const res = await fetch(apiUrl('/api/v1/farmers/request-phone-change'), {
         method: 'POST',
         headers: authHeaders(),
         body: JSON.stringify({ new_phone: clean }),
@@ -186,7 +187,7 @@ export default function FarmerDashboard({
     }
     setPhoneLoading(true);
     try {
-      const res = await fetch('/api/v1/farmers/verify-phone-change', {
+      const res = await fetch(apiUrl('/api/v1/farmers/verify-phone-change'), {
         method: 'POST',
         headers: authHeaders(),
         body: JSON.stringify({ new_phone: newPhone.replace(/\D/g, '').slice(0, 10), otp: cleanOtp }),

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { apiUrl } from '../utils/api';
 import { AlertCircle, CheckCircle, Send, FileText } from 'lucide-react';
 
 export default function GrievanceForm({ lang }) {
@@ -23,7 +24,7 @@ export default function GrievanceForm({ lang }) {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/grievance', {
+      const res = await fetch(apiUrl('/api/v1/grievance'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

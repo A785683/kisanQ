@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiUrl } from '../utils/api';
 import {
   Search, Compass, Clock, CheckCircle2, AlertTriangle,
   XCircle, Calendar, ArrowRight, ShieldCheck, Truck, Scale, FileCheck2, IndianRupee
@@ -48,7 +49,7 @@ export default function TrackStatus({ initialToken, lang, farmerUser }) {
       const headers = {};
       if (farmerUser?.access_token) headers['Authorization'] = `Bearer ${farmerUser.access_token}`;
       const qs = phoneLast4.trim() ? `?phone_last4=${encodeURIComponent(phoneLast4.trim())}` : '';
-      const res = await fetch(`/api/v1/bookings/track/${encodeURIComponent(q)}${qs}`, { headers });
+      const res = await fetch(apiUrl(`/api/v1/bookings/track/${encodeURIComponent(q)}${qs}`), { headers });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.detail || 'Token not found');
@@ -70,7 +71,7 @@ export default function TrackStatus({ initialToken, lang, farmerUser }) {
 
     try {
       const res = await fetch(
-        `/api/v1/bookings/${bookingData.id}/cancel?token_or_code=${encodeURIComponent(bookingData.token_number)}`,
+        apiUrl(`/api/v1/bookings/${bookingData.id}/cancel?token_or_code=${encodeURIComponent(bookingData.token_number)}`),
         { method: 'POST' }
       );
       if (res.ok) {

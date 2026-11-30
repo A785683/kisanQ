@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiUrl } from './utils/api';
 import { translations } from './utils/i18n';
 import UtilityBar from './components/UtilityBar';
 import Header from './components/Header';
@@ -51,7 +52,7 @@ export default function App() {
   const t = translations[lang] || translations.hi;
 
   useEffect(() => {
-    fetch('/api/v1/admin/public-stats')
+    fetch(apiUrl('/api/v1/admin/public-stats'))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data) setKpis(data);
@@ -83,7 +84,7 @@ export default function App() {
   };
 
   const handleFarmerLogout = () => {
-    fetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => { });
+    fetch(apiUrl('/api/v1/auth/logout'), { method: 'POST' }).catch(() => { });
     setFarmerUser(null);
     localStorage.removeItem('kisanq_farmer_user');
     if (['farmer-dashboard', 'farmer-profile', 'my-bookings'].includes(currentTab)) {

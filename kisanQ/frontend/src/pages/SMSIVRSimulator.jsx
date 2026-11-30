@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { apiUrl } from '../utils/api';
 import {
   Smartphone, Phone, PhoneOff, Send, Volume2,
   RefreshCw, MessageSquare, CornerDownLeft, Sparkles
@@ -31,7 +32,7 @@ export default function SMSIVRSimulator({ lang }) {
 
   const fetchMessages = async () => {
     try {
-      const res = await fetch(`/api/v1/simulator/messages?phone=${phoneInput}`);
+      const res = await fetch(apiUrl(`/api/v1/simulator/messages?phone=${phoneInput}`));
       if (res.ok) {
         const data = await res.json();
         setMessages(data);
@@ -47,7 +48,7 @@ export default function SMSIVRSimulator({ lang }) {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/simulator/sms', {
+      const res = await fetch(apiUrl('/api/v1/simulator/sms'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -106,7 +107,7 @@ export default function SMSIVRSimulator({ lang }) {
     }
 
     try {
-      const res = await fetch('/api/v1/simulator/ivr', {
+      const res = await fetch(apiUrl('/api/v1/simulator/ivr'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

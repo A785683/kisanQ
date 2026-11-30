@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { apiUrl } from '../utils/api';
 import {
   User, MapPin, Languages, Save, Phone, AlertCircle,
   CheckCircle2, KeyRound, ShieldCheck
@@ -34,7 +35,7 @@ export default function FarmerProfile({
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/v1/farmers/me', { headers: authHeaders() });
+      const res = await fetch(apiUrl('/api/v1/farmers/me'), { headers: authHeaders() });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || 'Failed to load profile');
       setProfile(data);
@@ -65,7 +66,7 @@ export default function FarmerProfile({
         pin_code: profile.pin_code,
         language_pref: profile.language_pref,
       };
-      const res = await fetch('/api/v1/farmers/me', {
+      const res = await fetch(apiUrl('/api/v1/farmers/me'), {
         method: 'PATCH',
         headers: authHeaders(),
         body: JSON.stringify(payload),
@@ -92,7 +93,7 @@ export default function FarmerProfile({
     }
     setPhoneLoading(true);
     try {
-      const res = await fetch('/api/v1/farmers/me/phone/request-otp', {
+      const res = await fetch(apiUrl('/api/v1/farmers/me/phone/request-otp'), {
         method: 'POST',
         headers: authHeaders(),
         body: JSON.stringify({ new_phone: cleaned }),
@@ -125,7 +126,7 @@ export default function FarmerProfile({
     setPhoneMsg('');
     setPhoneLoading(true);
     try {
-      const res = await fetch('/api/v1/farmers/me/phone/verify', {
+      const res = await fetch(apiUrl('/api/v1/farmers/me/phone/verify'), {
         method: 'POST',
         headers: authHeaders(),
         body: JSON.stringify({ new_phone: newPhone, otp: phoneOtp }),

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiUrl } from '../utils/api';
 import { Search, MapPin, Clock, Filter, Calendar, ArrowRight, CheckCircle2 } from 'lucide-react';
 
 export default function FindCentres({ onSelectCentre, lang }) {
@@ -15,7 +16,7 @@ export default function FindCentres({ onSelectCentre, lang }) {
   const fetchCentres = async () => {
     setLoading(true);
     try {
-      let url = '/api/v1/centres';
+      let url = apiUrl('/api/v1/centres');
       const params = new URLSearchParams();
       if (stateFilter) params.append('state', stateFilter);
       if (cropFilter) params.append('crop', cropFilter);
