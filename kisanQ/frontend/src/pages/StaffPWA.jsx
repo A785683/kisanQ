@@ -4,12 +4,12 @@ import {
   WifiOff, RefreshCw, LogIn, Scale, Shield, FileCheck2,
   IndianRupee, Sliders, History, Sparkles, UserCheck
 } from 'lucide-react';
-import { addPendingUpdate, getPendingUpdates, clearPendingUpdates } from '../utils/indexedDB';
+import { addPendingUpdate, getPendingUpdates, removePendingUpdates } from '../utils/indexedDB';
 
 export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) {
   // Login form state
-  const [username, setUsername] = useState('staff_indore');
-  const [password, setPassword] = useState('staff123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
 
@@ -17,6 +17,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
   const [board, setBoard] = useState(null);
   const [loadingBoard, setLoadingBoard] = useState(false);
   const [boardError, setBoardError] = useState('');
+  const [boardNotice, setBoardNotice] = useState('');
   const [activeTab, setActiveTab] = useState('queue'); // 'queue', 'capacity', 'audit'
   const [auditLogs, setAuditLogs] = useState([]);
   const [centres, setCentres] = useState([]);
@@ -91,6 +92,10 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
         }
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        onLogout?.();
+        return;
+      }
       if (!res.ok) {
         throw new Error(data.detail || `Failed to load staff board (${res.status})`);
       }
@@ -199,9 +204,11 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
   // One-tap Call Next
   const handleCallNext = async () => {
     if (!isOnline) {
-      alert('Cannot call next token in offline mode without internet connection.');
+      setBoardError(lang === 'hi' ? 'ऑफ़लाइन मोड में अगला टोकन नहीं बुलाया जा सकता।' : 'Cannot call next token while offline.');
       return;
     }
+    setBoardError('');
+    setBoardNotice('');
     try {
       const res = await fetch(`/api/v1/staff/call-next/${centreId}`, {
         method: 'POST',
@@ -209,11 +216,20 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
           'Authorization': `Bearer ${staffUser?.access_token || ''}`
         }
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        onLogout?.();
+        return;
+      }
       if (!res.ok) throw new Error(data.detail || 'Call next failed');
+      setBoardNotice(
+        lang === 'hi'
+          ? `टोकन ${data.token_number} को सफलतापूर्वक बुलाया गया (ARRIVED)।`
+          : `Token ${data.token_number} called successfully (ARRIVED).`
+      );
       loadBoard();
     } catch (e) {
-      alert(e.message);
+      setBoardError(e.message || 'Call next failed.');
     }
   };
 
@@ -269,12 +285,12 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
     }
   };
 
-  // Sync Offline Queue
+  // Sync Offline Queue - remove only server-confirmed items; preserve failures for retry.
   const syncOfflineData = async () => {
     const pending = await getPendingUpdates();
     if (pending.length === 0) return;
     if (!centreId) {
-      setBoardError(lang === 'hi' ? 'ऑफ़लाइन सिंक के लिए केंद्र चयन आवश्यक है।' : 'Centre selection is required for offline sync.');
+      setBoardError(lang === 'hi' ? 'ऑफ़लाइन सिंक के लिए मंडी केंद्र चयन आवश्यक है।' : 'Centre selection is required for offline sync.');
       return;
     }
 
@@ -288,20 +304,46 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
         },
         body: JSON.stringify({
           centre_id: centreId,
-          updates: pending
+          updates: pending.map((p) => ({
+            booking_id: p.booking_id,
+            to_status: p.to_status,
+            note: p.note,
+            manual_reason: p.manual_reason,
+            client_timestamp: p.client_timestamp,
+          }))
         })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.detail || `Offline sync failed (${res.status})`);
       }
-      await clearPendingUpdates();
-      setPendingSyncCount(0);
-      setBoardError('');
+
+      const syncedIds = new Set((data.synced || []).map((x) => Number(x.booking_id)));
+      const confirmedIds = pending
+        .filter((p) => syncedIds.has(Number(p.booking_id)))
+        .map((p) => p.id)
+        .filter((id) => id !== undefined && id !== null);
+      if (confirmedIds.length > 0) {
+        await removePendingUpdates(confirmedIds);
+      }
+
+      const remaining = await getPendingUpdates();
+      setPendingSyncCount(remaining.length);
+
+      const errCount = (data.errors || []).length;
+      if (errCount > 0) {
+        setBoardError(
+          lang === 'hi'
+            ? `${data.synced?.length || 0} प्रविष्टियां सिंक हुईं, ${errCount} विफल रहीं (पुनः प्रयास हेतु सुरक्षित)।`
+            : `${data.synced?.length || 0} synced, ${errCount} failed. Failed items were kept for retry.`
+        );
+      } else {
+        setBoardError('');
+      }
       loadBoard();
     } catch (e) {
       console.error('Offline sync failed:', e);
-      setBoardError(e.message || 'Offline sync failed.');
+      setBoardError(e.message || 'Offline sync failed. Pending items were preserved for retry.');
     } finally {
       setSyncing(false);
     }
@@ -390,12 +432,6 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
               )}
             </button>
           </form>
-
-          <div className="bg-[#EEF4E6] p-3 rounded text-[11px] text-[#1F5D2E] space-y-1">
-            <span className="font-bold">हैकाथॉन डेमो क्रेडेंशियल्स:</span>
-            <p>स्टाफ: <code className="font-bold">staff_indore</code> / <code className="font-bold">staff123</code></p>
-            <p>एडमिन: <code className="font-bold">admin</code> / <code className="font-bold">admin123</code></p>
-          </div>
         </div>
       </div>
     );
@@ -422,6 +458,23 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
               <span>{lang === 'hi' ? 'अभी सिंक करें' : 'Sync Now'}</span>
             </button>
           )}
+        </div>
+      )}
+
+      {/* Success Notice Banner */}
+      {boardNotice && (
+        <div className="mb-4 bg-green-50 border-l-4 border-green-600 text-green-800 px-4 py-3 rounded shadow-xs flex justify-between items-center gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <Check className="w-4 h-4 text-green-600 flex-shrink-0" />
+            <span className="font-semibold">{boardNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBoardNotice('')}
+            className="font-bold text-green-700 hover:underline"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -476,11 +529,25 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
           </p>
         </div>
 
-        {/* Big 'Call Next' Button */}
-        <div className="flex items-center gap-3">
+        {/* Next Waiting Token & 'Call Next' Button */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          {board?.next_waiting_token && (
+            <div className="bg-[#164522] border border-[#2E7D32] rounded px-3.5 py-2 text-xs">
+              <div className="text-[10px] uppercase text-[#E0A526] font-bold">
+                {lang === 'hi' ? 'अगला प्रतीक्षारत टोकन' : 'Next Waiting Token'}
+              </div>
+              <div className="font-mono font-black text-sm text-white">
+                {board.next_waiting_token.token_number}
+              </div>
+              <div className="text-[11px] text-[#EEF4E6]/80">
+                {board.next_waiting_token.farmer_name} ({board.next_waiting_token.crop})
+              </div>
+            </div>
+          )}
           <button
             onClick={handleCallNext}
-            className="bg-[#E0A526] hover:bg-[#C8911C] text-[#1B1F1A] font-black text-sm sm:text-base px-6 py-3.5 rounded shadow-lg flex items-center gap-2 transition-transform active:scale-95"
+            disabled={!board?.next_waiting_token}
+            className="bg-[#E0A526] hover:bg-[#C8911C] disabled:opacity-50 disabled:cursor-not-allowed text-[#1B1F1A] font-black text-sm sm:text-base px-6 py-3.5 rounded shadow-lg flex items-center justify-center gap-2 transition-transform active:scale-95"
           >
             <PhoneCall className="w-5 h-5" />
             <span>{lang === 'hi' ? 'अगला टोकन बुलाएं (Call Next)' : 'Call Next Token'}</span>
@@ -524,7 +591,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
             </div>
             <div className="bg-white p-3 rounded border border-[#D9E2D2]">
               <span className="text-[#5C6558] block">{lang === 'hi' ? 'आज के बुक स्लॉट' : 'Booked Slots Today'}</span>
-              <span className="text-xl font-bold text-[#1B1F1A]">{board?.metrics?.total_booked_today || 0} / {board?.metrics?.total_capacity_today || 60}</span>
+              <span className="text-xl font-bold text-[#1B1F1A]">{board?.metrics?.total_booked_today ?? 0} / {board?.metrics?.total_capacity_today ?? 0}</span>
             </div>
           </div>
 
@@ -534,10 +601,11 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
               <span>{lang === 'hi' ? 'कतारबद्ध टोकन एवं त्वरित स्थिति अद्यतन' : 'Queue Tokens & One-Tap Actions'}</span>
               <button
                 onClick={loadBoard}
+                disabled={loadingBoard}
                 className="flex items-center gap-1 text-[#2E7D32] hover:text-[#1F5D2E]"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Refresh</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingBoard ? 'animate-spin' : ''}`} />
+                <span>{loadingBoard ? (lang === 'hi' ? 'लोड हो रहा है...' : 'Refreshing...') : 'Refresh'}</span>
               </button>
             </div>
 
@@ -555,7 +623,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
                     {/* Token Info */}
                     <div className="flex items-start gap-3">
                       <div className="w-8 h-8 rounded bg-[#1F5D2E] text-white font-bold text-xs flex items-center justify-center flex-shrink-0">
-                        #{item.tokens_ahead + 1}
+                        #{idx + 1}
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
@@ -563,10 +631,10 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
                             {item.token_number}
                           </span>
                           <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${item.status === 'ARRIVED' ? 'bg-blue-100 text-blue-800' :
-                              item.status === 'WEIGHED' ? 'bg-purple-100 text-purple-800' :
-                                item.status === 'QUALITY_CHECK' ? 'bg-amber-100 text-amber-800' :
-                                  item.status === 'PROCURED' ? 'bg-green-100 text-green-800' :
-                                    'bg-gray-100 text-gray-800'
+                            item.status === 'WEIGHED' ? 'bg-purple-100 text-purple-800' :
+                              item.status === 'QUALITY_CHECK' ? 'bg-amber-100 text-amber-800' :
+                                item.status === 'PROCURED' ? 'bg-green-100 text-green-800' :
+                                  'bg-gray-100 text-gray-800'
                             }`}>
                             {item.status}
                           </span>
@@ -575,7 +643,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
                           {item.farmer_name} | <span className="font-semibold">{item.crop}</span> ({item.quantity_quintals} Qtl)
                         </p>
                         <p className="text-[11px] text-[#5C6558]">
-                          स्लॉट: {item.slot_time} | अनुमानित: ~{item.eta_minutes}m
+                          स्लॉट: {item.slot_time} | आगे टोकन: {item.tokens_ahead} | अनुमानित: ~{item.eta_minutes}m
                         </p>
                       </div>
                     </div>

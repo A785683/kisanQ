@@ -78,10 +78,14 @@ async def isolated_db(tmp_path):
             finally:
                 await session.close()
 
+    from backend.app.config import settings as app_settings
+    prev_expose = app_settings.EXPOSE_DEBUG_OTP
+    app_settings.EXPOSE_DEBUG_OTP = True
     app.dependency_overrides[get_db] = override_get_db
     try:
         yield factory
     finally:
+        app_settings.EXPOSE_DEBUG_OTP = prev_expose
         app.dependency_overrides.clear()
         await test_engine.dispose()
 
@@ -96,9 +100,13 @@ def _login_staff(client: TestClient, username: str, password: str) -> str:
 
 
 def _login_farmer(client: TestClient, phone: str) -> str:
+    req_res = client.post("/api/v1/auth/request-otp", json={"phone": phone})
+    assert req_res.status_code == 200, req_res.text
+    otp = req_res.json().get("debug_otp")
+    assert otp, "Expected debug_otp in development test mode"
     res = client.post(
         "/api/v1/auth/verify-otp",
-        json={"phone": phone, "otp": "2026", "name": "Test Farmer"},
+        json={"phone": phone, "otp": otp, "name": "Test Farmer"},
     )
     assert res.status_code == 200, res.text
     return res.json()["access_token"]
@@ -231,5 +239,7 @@ def test_production_rejects_default_secrets():
         ENVIRONMENT="production",
         SECRET_KEY="a-very-strong-production-secret-key-32chars",
         PHONE_ENCRYPTION_KEY="c3Ryb25nLXByb2R1Y3Rpb24tcGhvbmUta2V5LTM=",
+        EXPOSE_DEBUG_OTP=False,
+        DEMO_FIXED_OTP=False,
     )
     assert prod_ok.ENVIRONMENT == "production"

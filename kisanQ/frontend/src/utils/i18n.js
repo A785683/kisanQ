@@ -149,6 +149,11 @@ export const translations = {
     navIvrGuide: "IVR Guide",
     navFaq: "FAQ",
     navSimulator: "Feature Phone Simulator",
+    navFarmerLogin: "Farmer Login",
+    navFarmerSignup: "Farmer Sign Up",
+    navFarmerProfile: "My Profile",
+    navMyBookings: "My Bookings",
+
 
     // Ticker
     tickerLabel: "Latest Notices",

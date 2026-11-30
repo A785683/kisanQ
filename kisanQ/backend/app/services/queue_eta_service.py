@@ -1,12 +1,14 @@
 import json
 import logging
-from datetime import datetime, date, timezone
-from typing import List, Dict, Any, Optional
-from sqlalchemy import select, and_, func
+from datetime import date, datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from backend.app.config import settings
-from backend.app.models.models import Booking, Slot, Centre, Farmer, StatusEvent, BookingStatus
 from backend.app.database import get_redis
+from backend.app.models.models import Booking, BookingStatus, Farmer, Slot
 from backend.app.services.notify_engine import get_comms_provider
 from backend.app.utils.security import decrypt_phone
 
@@ -41,22 +43,26 @@ async def update_centre_ewma(centre_id: int, latest_service_minutes: float) -> f
         await r.set(f"centre:{centre_id}:ewma", str(new_ewma))
     return new_ewma
 
-async def recalculate_centre_queue(db: AsyncSession, centre_id: int) -> List[Dict[str, Any]]:
-    """
-    Recalculates ETA for all active bookings at a centre.
-    Caches results in Redis and triggers SMS alerts when ETA < 60 min (de-duplicated).
-    """
+def _count_tokens_ahead(queue_rows: list[tuple[Booking, Slot, Farmer]], idx: int) -> int:
+    """Count only bookings ahead that are still waiting, not being actively processed."""
+    ahead = 0
+    for i in range(idx):
+        b = queue_rows[i][0]
+        if b.status in {BookingStatus.BOOKED, BookingStatus.ARRIVED}:
+            ahead += 1
+    return ahead
+
+
+async def compute_centre_queue(db: AsyncSession, centre_id: int, *, persist: bool = False, send_alerts: bool = False) -> List[Dict[str, Any]]:
     ewma_time = await get_centre_ewma(centre_id)
-    
-    # Active statuses waiting or being processed
+
     active_statuses = [
         BookingStatus.BOOKED,
         BookingStatus.ARRIVED,
         BookingStatus.WEIGHED,
-        BookingStatus.QUALITY_CHECK
+        BookingStatus.QUALITY_CHECK,
     ]
 
-    # Fetch active bookings for this centre ordered by created_at / arrival
     stmt = (
         select(Booking, Slot, Farmer)
         .join(Slot, Booking.slot_id == Slot.id)
@@ -65,56 +71,73 @@ async def recalculate_centre_queue(db: AsyncSession, centre_id: int) -> List[Dic
             and_(
                 Booking.centre_id == centre_id,
                 Booking.status.in_(active_statuses),
-                Slot.date >= date.today()
+                Slot.date >= date.today(),
             )
         )
         .order_by(Slot.date.asc(), Slot.start_time.asc(), Booking.created_at.asc())
     )
-    result = await db.execute(stmt)
-    rows = result.all()
-
-    queue_list = []
-    comms = get_comms_provider()
+    rows = (await db.execute(stmt)).all()
+    queue_list: list[dict[str, Any]] = []
+    comms = get_comms_provider() if (persist and send_alerts) else None
 
     for idx, (booking, slot, farmer) in enumerate(rows):
-        tokens_ahead = idx
-        calculated_eta = round(tokens_ahead * ewma_time, 1)
+        tokens_ahead = _count_tokens_ahead(rows, idx)
+        calculated_eta = round(max(0, tokens_ahead) * ewma_time, 1)
 
-        # Update booking in DB
-        booking.eta_minutes = calculated_eta
-        
-        # Check if ETA dropped below threshold (60 min) and alert hasn't been sent yet
-        if calculated_eta <= settings.ETA_SMS_THRESHOLD_MINUTES and not booking.eta_alert_sent and booking.status in [BookingStatus.BOOKED, BookingStatus.ARRIVED]:
-            booking.eta_alert_sent = True
-            phone_plain = decrypt_phone(farmer.phone_encrypted)
-            alert_sms = (
-                f"किसानQ महत्वपूर्ण सूचना: आपके टोकन {booking.token_number} का अनुमानित समय अब {int(calculated_eta)} मिनट है। "
-                f"कृपया अपनी बारी के लिए केंद्र के मुख्य प्रवेश द्वार पर तैयार रहें।"
-            )
-            await comms.send_sms(db, phone_plain, alert_sms)
-            logger.info("Sent ETA threshold alert (< 60m) to %s for token %s", booking.token_number, phone_plain)
+        if persist:
+            booking.eta_minutes = calculated_eta
+            if (
+                send_alerts
+                and comms
+                and calculated_eta <= settings.ETA_SMS_THRESHOLD_MINUTES
+                and not booking.eta_alert_sent
+                and booking.status in [BookingStatus.BOOKED, BookingStatus.ARRIVED]
+            ):
+                booking.eta_alert_sent = True
+                try:
+                    phone_plain = decrypt_phone(farmer.phone_encrypted)
+                    alert_sms = (
+                        f"किसानQ महत्वपूर्ण सूचना: आपके टोकन {booking.token_number} का अनुमानित समय अब {int(calculated_eta)} मिनट है। "
+                        f"कृपया अपनी बारी के लिए केंद्र के मुख्य प्रवेश द्वार पर तैयार रहें।"
+                    )
+                    await comms.send_sms(db, phone_plain, alert_sms)
+                except Exception:
+                    logger.exception("Failed to send ETA alert for booking_id=%s", booking.id)
 
-        item = {
-            "booking_id": booking.id,
-            "token_number": booking.token_number,
-            "farmer_name": farmer.name,
-            "crop": booking.crop,
-            "quantity_quintals": booking.quantity_quintals,
-            "status": booking.status.value,
-            "tokens_ahead": tokens_ahead,
-            "eta_minutes": calculated_eta,
-            "slot_time": f"{slot.start_time.strftime('%H:%M')} - {slot.end_time.strftime('%H:%M')}"
-        }
-        queue_list.append(item)
+        queue_list.append(
+            {
+                "booking_id": booking.id,
+                "token_number": booking.token_number,
+                "farmer_name": farmer.name,
+                "crop": booking.crop,
+                "quantity_quintals": booking.quantity_quintals,
+                "status": booking.status.value,
+                "tokens_ahead": tokens_ahead,
+                "eta_minutes": calculated_eta,
+                "slot_time": f"{slot.start_time.strftime('%H:%M')} - {slot.end_time.strftime('%H:%M')}",
+            }
+        )
 
-    await db.commit()
+    if persist:
+        await db.commit()
 
-    # Cache queue snapshot in Redis
     r = await get_redis()
     if r:
         cache_key = f"centre:{centre_id}:live_queue"
-        await r.set(cache_key, json.dumps(queue_list), ex=600)
-        # Pub/Sub publish live update
-        await r.publish(f"queue_updates:{centre_id}", json.dumps({"centre_id": centre_id, "count": len(queue_list)}))
+        try:
+            await r.set(cache_key, json.dumps(queue_list), ex=600)
+            await r.publish(f"queue_updates:{centre_id}", json.dumps({"centre_id": centre_id, "count": len(queue_list)}))
+        except Exception:
+            logger.warning("Failed to cache/publish queue snapshot for centre_id=%s", centre_id)
 
     return queue_list
+
+
+async def recalculate_centre_queue(db: AsyncSession, centre_id: int) -> List[Dict[str, Any]]:
+    """Recalculate queue and persist ETA/alerts. Used by mutation flows."""
+    return await compute_centre_queue(db, centre_id, persist=True, send_alerts=True)
+
+
+async def get_centre_queue_snapshot(db: AsyncSession, centre_id: int) -> List[Dict[str, Any]]:
+    """Read-only queue snapshot for GET endpoints."""
+    return await compute_centre_queue(db, centre_id, persist=False, send_alerts=False)

@@ -217,6 +217,7 @@ async def test_websocket_queue_update_on_booking_and_sqlite_lifecycle(test_sessi
         assert procured.json()["new_status"] == "PROCURED"
 
         # Unauthorized cancellation rejected; matching token_or_code allowed
+        # Completed bookings cannot be cancelled (Phase 2A state machine hardening).
         unauth_cancel = client.post(f"/api/v1/bookings/{booking_id}/cancel")
         assert unauth_cancel.status_code == 401
 
@@ -224,4 +225,4 @@ async def test_websocket_queue_update_on_booking_and_sqlite_lifecycle(test_sessi
             f"/api/v1/bookings/{booking_id}/cancel",
             params={"token_or_code": token_num},
         )
-        assert auth_cancel.status_code == 200, auth_cancel.text
+        assert auth_cancel.status_code == 409, auth_cancel.text

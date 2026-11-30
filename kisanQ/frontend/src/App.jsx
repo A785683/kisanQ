@@ -25,6 +25,10 @@ import AdminDashboard from './pages/AdminDashboard';
 import SMSIVRSimulator from './pages/SMSIVRSimulator';
 import NoticesPage from './pages/NoticesPage';
 import HelpPage from './pages/HelpPage';
+import FarmerAuth from './pages/FarmerAuth';
+import FarmerProfile from './pages/FarmerProfile';
+import MyBookings from './pages/MyBookings';
+import FarmerDashboard from './pages/FarmerDashboard';
 
 export default function App() {
   const [lang, setLang] = useState('hi');
@@ -34,10 +38,15 @@ export default function App() {
     const saved = localStorage.getItem('kisanq_staff_user');
     return saved ? JSON.parse(saved) : null;
   });
+  const [farmerUser, setFarmerUser] = useState(() => {
+    const saved = localStorage.getItem('kisanq_farmer_user');
+    return saved ? JSON.parse(saved) : null;
+  });
 
   const [kpis, setKpis] = useState(null);
   const [preselectedCentre, setPreselectedCentre] = useState(null);
   const [trackedToken, setTrackedToken] = useState('');
+  const [authMode, setAuthMode] = useState('login');
 
   const t = translations[lang] || translations.hi;
 
@@ -58,6 +67,28 @@ export default function App() {
   const handleStaffLogout = () => {
     setStaffUser(null);
     localStorage.removeItem('kisanq_staff_user');
+  };
+
+  const handleFarmerAuthSuccess = (user, preferredLang) => {
+    const next = { ...user, role: user.role || 'farmer' };
+    setFarmerUser(next);
+    localStorage.setItem('kisanq_farmer_user', JSON.stringify(next));
+    if (preferredLang === 'hi' || preferredLang === 'en') {
+      setLang(preferredLang);
+    }
+    if (next.role === 'farmer') {
+      setCurrentTab('farmer-dashboard');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleFarmerLogout = () => {
+    fetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => { });
+    setFarmerUser(null);
+    localStorage.removeItem('kisanq_farmer_user');
+    if (['farmer-dashboard', 'farmer-profile', 'my-bookings'].includes(currentTab)) {
+      setCurrentTab('home');
+    }
   };
 
   const handleSelectCentreFromDirectory = (centre) => {
@@ -91,6 +122,10 @@ export default function App() {
         lang={lang}
         staffUser={staffUser}
         onStaffLogout={handleStaffLogout}
+        farmerUser={farmerUser}
+        onFarmerLogout={handleFarmerLogout}
+        onFarmerLoginClick={() => { setAuthMode('login'); setCurrentTab('farmer-auth'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+        onFarmerSignupClick={() => { setAuthMode('signup'); setCurrentTab('farmer-auth'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
       />
 
       {/* 3. Announcement Ticker */}
@@ -115,7 +150,12 @@ export default function App() {
             <QuickActionsRow
               t={t}
               lang={lang}
-              onActionClick={(tabId) => { setCurrentTab(tabId); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              onActionClick={(tabId) => {
+                if (tabId === 'farmer-login') { setAuthMode('login'); setCurrentTab('farmer-auth'); }
+                else if (tabId === 'farmer-signup') { setAuthMode('signup'); setCurrentTab('farmer-auth'); }
+                else setCurrentTab(tabId);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             />
 
             {/* Salient Information Grid */}
@@ -148,6 +188,7 @@ export default function App() {
             lang={lang}
             preselectedCentre={preselectedCentre}
             onBookingComplete={handleBookingFinished}
+            farmerUser={farmerUser}
           />
         )}
 
@@ -155,6 +196,7 @@ export default function App() {
           <TrackStatus
             lang={lang}
             initialToken={trackedToken}
+            farmerUser={farmerUser}
           />
         )}
 
@@ -190,6 +232,81 @@ export default function App() {
 
         {currentTab === 'simulator' && (
           <SMSIVRSimulator lang={lang} />
+        )}
+
+        {(currentTab === 'farmer-auth' || currentTab === 'farmer-login' || currentTab === 'farmer-signup' || currentTab === 'otp-verification') && (
+          <FarmerAuth
+            lang={lang}
+            initialMode={currentTab === 'farmer-signup' ? 'signup' : currentTab === 'otp-verification' ? 'otp' : authMode}
+            onAuthSuccess={handleFarmerAuthSuccess}
+          />
+        )}
+
+        {(currentTab === 'farmer-dashboard' || currentTab === 'farmer-portal') && (
+          farmerUser?.role === 'farmer' ? (
+            <FarmerDashboard
+              lang={lang}
+              farmerUser={farmerUser}
+              onNavigateTab={(tab) => { setCurrentTab(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              onTrackToken={(token) => { setTrackedToken(token); setCurrentTab('track'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              onLogout={handleFarmerLogout}
+              onProfileUpdated={(prof) => {
+                if (prof?.language_pref === 'hi' || prof?.language_pref === 'en') {
+                  setLang(prof.language_pref);
+                }
+                if (prof?.name && farmerUser) {
+                  const updated = { ...farmerUser, username: prof.name };
+                  setFarmerUser(updated);
+                  localStorage.setItem('kisanq_farmer_user', JSON.stringify(updated));
+                }
+              }}
+            />
+          ) : (
+            <FarmerAuth lang={lang} initialMode="login" onAuthSuccess={handleFarmerAuthSuccess} />
+          )
+        )}
+
+        {currentTab === 'farmer-profile' && (
+          farmerUser?.role === 'farmer' ? (
+            <FarmerProfile
+              lang={lang}
+              farmerUser={farmerUser}
+              onProfileUpdated={(prof) => {
+                if (prof?.language_pref === 'hi' || prof?.language_pref === 'en') {
+                  setLang(prof.language_pref);
+                }
+                if (prof?.name && farmerUser) {
+                  const updated = { ...farmerUser, username: prof.name };
+                  setFarmerUser(updated);
+                  localStorage.setItem('kisanq_farmer_user', JSON.stringify(updated));
+                }
+              }}
+              onTokenUpdated={(tok) => {
+                setFarmerUser(tok);
+                localStorage.setItem('kisanq_farmer_user', JSON.stringify(tok));
+              }}
+              onNavigateLogin={() => { setAuthMode('login'); setCurrentTab('farmer-auth'); }}
+            />
+          ) : (
+            <FarmerAuth lang={lang} initialMode="login" onAuthSuccess={handleFarmerAuthSuccess} />
+          )
+        )}
+
+        {currentTab === 'my-bookings' && (
+          farmerUser?.role === 'farmer' ? (
+            <MyBookings
+              lang={lang}
+              farmerUser={farmerUser}
+              onTrack={(tokenNum) => {
+                setTrackedToken(tokenNum);
+                setCurrentTab('track');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onNavigateLogin={() => { setAuthMode('login'); setCurrentTab('farmer-auth'); }}
+            />
+          ) : (
+            <FarmerAuth lang={lang} initialMode="login" onAuthSuccess={handleFarmerAuthSuccess} />
+          )
         )}
 
         {currentTab === 'staff' && (

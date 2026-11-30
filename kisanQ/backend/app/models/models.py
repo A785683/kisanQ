@@ -1,10 +1,23 @@
-from datetime import datetime, timezone
 import enum
+from datetime import date, datetime, time, timezone
+
 from sqlalchemy import (
-    Column, Integer, String, Float, Boolean, DateTime, Date, Time, 
-    ForeignKey, Text, Enum as SQLEnum, Index
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Time,
+    Enum as SQLEnum,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
+
 from backend.app.database import Base
 
 class BookingStatus(str, enum.Enum):
@@ -23,6 +36,9 @@ class UserRole(str, enum.Enum):
 
 class Farmer(Base):
     __tablename__ = "farmers"
+    __table_args__ = (
+        UniqueConstraint("phone_hash", name="uq_farmers_phone_hash"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     phone_encrypted = Column(String(255), nullable=False)
@@ -31,7 +47,12 @@ class Farmer(Base):
     name = Column(String(100), nullable=False)
     state = Column(String(60), nullable=False)
     district = Column(String(60), nullable=False)
+    tehsil = Column(String(60), nullable=True)
+    village = Column(String(80), nullable=True)
+    pin_code = Column(String(10), nullable=True)
     language_pref = Column(String(10), default="hi")  # 'hi' or 'en'
+    last_login_at = Column(DateTime, nullable=True)
+    profile_completed_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     bookings = relationship("Booking", back_populates="farmer")
@@ -71,22 +92,31 @@ class Slot(Base):
 
     __table_args__ = (
         Index("idx_slot_centre_date", "centre_id", "date"),
+        UniqueConstraint("centre_id", "date", "start_time", name="uq_slots_centre_date_start"),
     )
 
 class Booking(Base):
     __tablename__ = "bookings"
+    __table_args__ = (
+        Index("idx_bookings_farmer_created", "farmer_id", "created_at"),
+        Index("idx_bookings_centre_status", "centre_id", "status"),
+        Index("idx_bookings_slot_status", "slot_id", "status"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     token_number = Column(String(30), unique=True, nullable=False, index=True)
     booking_code = Column(String(16), unique=True, nullable=False, index=True)
-    farmer_id = Column(Integer, ForeignKey("farmers.id"), nullable=False)
-    slot_id = Column(Integer, ForeignKey("slots.id"), nullable=False)
-    centre_id = Column(Integer, ForeignKey("centres.id"), nullable=False)
+    farmer_id = Column(Integer, ForeignKey("farmers.id"), nullable=False, index=True)
+    slot_id = Column(Integer, ForeignKey("slots.id"), nullable=False, index=True)
+    centre_id = Column(Integer, ForeignKey("centres.id"), nullable=False, index=True)
     crop = Column(String(60), nullable=False)
     quantity_quintals = Column(Float, nullable=False)
     status = Column(SQLEnum(BookingStatus), default=BookingStatus.BOOKED, nullable=False, index=True)
     eta_minutes = Column(Float, default=0.0)
     eta_alert_sent = Column(Boolean, default=False)
+    auth_mode = Column(String(30), default="legacy")  # legacy, otp_verified, farmer_jwt
+    cancellation_reason = Column(Text, nullable=True)
+    cancelled_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
@@ -115,11 +145,12 @@ class Message(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     phone = Column(String(20), nullable=False, index=True)
+    phone_masked = Column(String(20), nullable=True)
     channel = Column(String(10), default="SMS")  # SMS, IVR
     direction = Column(String(10), default="OUTBOUND")  # OUTBOUND, INBOUND
     content = Column(Text, nullable=False)
     status = Column(String(20), default="SENT")  # SENT, DELIVERED, RECEIVED
-    timestamp = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    timestamp = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
 
 class User(Base):
     __tablename__ = "users"
@@ -134,12 +165,52 @@ class User(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_log"
+    __table_args__ = (
+        Index("idx_audit_entity", "entity_type", "entity_id"),
+        Index("idx_audit_timestamp", "timestamp"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(String(60), default="anonymous")
-    action = Column(String(100), nullable=False)
+    user_id = Column(String(60), default="anonymous", index=True)
+    action = Column(String(100), nullable=False, index=True)
     entity_type = Column(String(50), nullable=False)
     entity_id = Column(String(50), nullable=False)
     details = Column(Text, nullable=True)
     ip_address = Column(String(50), default="127.0.0.1")
     timestamp = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class OTPChallenge(Base):
+    __tablename__ = "otp_challenges"
+    __table_args__ = (
+        Index("idx_otp_phone_created", "phone_hash", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    phone_hash = Column(String(64), nullable=False, index=True)
+    phone_masked = Column(String(20), nullable=False)
+    otp_hash = Column(String(128), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    max_attempts = Column(Integer, default=5, nullable=False)
+    consumed_at = Column(DateTime, nullable=True)
+    last_sent_at = Column(DateTime, nullable=False)
+    request_ip = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class IdempotencyKey(Base):
+    __tablename__ = "idempotency_keys"
+    __table_args__ = (
+        UniqueConstraint("scope", "key", name="uq_idempotency_scope_key"),
+        Index("idx_idempotency_expires", "expires_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    scope = Column(String(80), nullable=False)
+    key = Column(String(120), nullable=False)
+    request_hash = Column(String(128), nullable=False)
+    response_status = Column(Integer, nullable=False)
+    response_body = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    expires_at = Column(DateTime, nullable=False)

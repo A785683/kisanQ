@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Smartphone, Phone, PhoneOff, Send, Volume2, 
+import {
+  Smartphone, Phone, PhoneOff, Send, Volume2,
   RefreshCw, MessageSquare, CornerDownLeft, Sparkles
 } from 'lucide-react';
 
 export default function SMSIVRSimulator({ lang }) {
   const [activeMode, setActiveMode] = useState('sms'); // 'sms' or 'ivr'
-  const [phoneInput, setPhoneInput] = useState('9876543210');
-  const [smsText, setSmsText] = useState('STATUS KQ-IND-26-1000');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [smsText, setSmsText] = useState('HELP');
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -127,8 +127,8 @@ export default function SMSIVRSimulator({ lang }) {
   const quickCommands = [
     { label: "Book Wheat (40Q)", cmd: "BOOK WHEAT 40 KQ-MP-IND-01" },
     { label: "Check Slots", cmd: "SLOTS KQ-MP-IND-01" },
-    { label: "Track Token 1000", cmd: "STATUS KQ-IND-26-1000" },
-    { label: "Cancel Token", cmd: "CANCEL KQ-IND-26-1000" }
+    { label: "Track Token", cmd: "STATUS KQ-IND-26-" },
+    { label: "Cancel Token", cmd: "CANCEL KQ-IND-26-" }
   ];
 
   return (
@@ -143,7 +143,7 @@ export default function SMSIVRSimulator({ lang }) {
           {lang === 'hi' ? 'फीचर-फोन (SMS एवं IVR) सिम्युलेटर' : 'Basic Feature Phone Simulator'}
         </h1>
         <p className="text-xs sm:text-sm text-[#5C6558] mt-1">
-          {lang === 'hi' 
+          {lang === 'hi'
             ? 'बिना स्मार्टफ़ोन वाले किसानों के लिए 2-तरफा एसएमएस कमांड एवं हिंदी वॉयस IVR मेनू की संपूर्ण कार्यप्रणाली।'
             : 'Interactive simulation of 2-way SMS commands and Hindi voice IVR telephony for low-end feature phones.'
           }
@@ -208,11 +208,10 @@ export default function SMSIVRSimulator({ lang }) {
                     messages.map((m) => (
                       <div
                         key={m.id}
-                        className={`p-2 rounded max-w-[90%] ${
-                          m.direction === 'INBOUND'
+                        className={`p-2 rounded max-w-[90%] ${m.direction === 'INBOUND'
                             ? 'ml-auto bg-[#CCD5AE] text-[#283618] font-bold text-right'
                             : 'mr-auto bg-[#FAEDCD] text-[#1B1F1A] border border-[#D4A373]/30'
-                        }`}
+                          }`}
                       >
                         <div className="text-[9px] text-[#606C38] mb-0.5">
                           {m.direction === 'INBOUND' ? 'Sent to 56161' : 'From: KisanQ-GOV'}

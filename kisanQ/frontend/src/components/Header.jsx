@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { 
-  Menu, X, ChevronDown, Calendar, Search, MapPin, 
-  BarChart3, FileText, HelpCircle, PhoneCall, Smartphone, 
+import {
+  Menu, X, ChevronDown, Calendar, Search, MapPin,
+  BarChart3, FileText, HelpCircle, PhoneCall, Smartphone,
   ShieldCheck, UserCheck, AlertTriangle
 } from 'lucide-react';
 
-export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, onStaffLogout }) {
+export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, onStaffLogout, farmerUser, onFarmerLogout, onFarmerLoginClick, onFarmerSignupClick }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [centresDropdownOpen, setCentresDropdownOpen] = useState(false);
   const [helpDropdownOpen, setHelpDropdownOpen] = useState(false);
@@ -22,8 +22,8 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
     <header className="w-full bg-[#1F5D2E] text-white shadow-md relative z-40">
       <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3 flex justify-between items-center">
         {/* Brand Logo Wordmark */}
-        <div 
-          onClick={() => handleNav('home')} 
+        <div
+          onClick={() => handleNav('home')}
           className="cursor-pointer flex items-center gap-3 group select-none"
         >
           {/* Stylized KisanQ Logo Monogram */}
@@ -38,7 +38,7 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
                 किसान<span className="text-[#E0A526]">Q</span>
               </h1>
               <span className="hidden sm:inline-block bg-[#E0A526] text-[#1B1F1A] text-[10px] font-extrabold uppercase px-2 py-0.5 rounded tracking-wider">
-                SIH 2026
+                डिजिटल मंडी
               </span>
             </div>
             <p className="text-[11px] sm:text-xs text-[#EEF4E6] opacity-90 mt-0.5 line-clamp-1">
@@ -57,22 +57,27 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
             <span className="font-semibold">SMS / IVR {lang === 'hi' ? 'सिम्युलेटर' : 'Simulator'}</span>
           </button>
 
-          {staffUser ? (
+          {farmerUser ? (
             <div className="flex items-center gap-2 bg-[#2E7D32] px-3 py-1.5 rounded border border-[#6FA83A]">
               <UserCheck className="w-4 h-4 text-[#E0A526]" />
-              <span className="font-bold">{staffUser.username}</span>
-              <button 
-                onClick={onStaffLogout}
-                className="ml-2 text-xs text-red-200 hover:text-white underline font-medium"
-              >
-                {t.logout}
-              </button>
+              <button onClick={() => handleNav('farmer-dashboard')} className="font-bold hover:underline">{farmerUser.username || 'Farmer'}</button>
+              <button onClick={() => handleNav('farmer-dashboard')} className="text-[#FAF8F1] underline">{lang === 'hi' ? 'डैशबोर्ड' : 'Dashboard'}</button>
+              <button onClick={onFarmerLogout} className="ml-1 text-xs text-red-200 hover:text-white underline font-medium">{t.logout}</button>
             </div>
           ) : (
-            <button
-              onClick={() => handleNav('staff')}
-              className="flex items-center gap-1.5 bg-[#E0A526] text-[#1B1F1A] hover:bg-[#C8911C] font-bold px-3 py-1.5 rounded transition-colors shadow-sm"
-            >
+            <div className="flex items-center gap-2">
+              <button onClick={onFarmerLoginClick} className="bg-white text-[#1F5D2E] font-bold px-3 py-1.5 rounded hover:bg-[#EEF4E6]">{lang === 'hi' ? 'किसान लॉगिन' : 'Farmer Login'}</button>
+              <button onClick={onFarmerSignupClick} className="bg-[#E0A526] text-[#1B1F1A] font-bold px-3 py-1.5 rounded hover:bg-[#C8911C]">{lang === 'hi' ? 'पंजीकरण' : 'Sign Up'}</button>
+            </div>
+          )}
+          {staffUser ? (
+            <div className="flex items-center gap-2 bg-[#164522] px-3 py-1.5 rounded border border-[#2E7D32]">
+              <ShieldCheck className="w-4 h-4 text-[#E0A526]" />
+              <span className="font-bold">{staffUser.username}</span>
+              <button onClick={onStaffLogout} className="ml-1 text-xs text-red-200 hover:text-white underline font-medium">{t.logout}</button>
+            </div>
+          ) : (
+            <button onClick={() => handleNav('staff')} className="flex items-center gap-1.5 border border-[#E0A526] text-[#E0A526] hover:bg-[#164522] font-bold px-3 py-1.5 rounded transition-colors">
               <ShieldCheck className="w-4 h-4" />
               <span>{t.loginStaff}</span>
             </button>
@@ -105,23 +110,34 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
             {/* Home */}
             <button
               onClick={() => handleNav('home')}
-              className={`px-4 py-2.5 transition-colors border-b-2 ${
-                currentTab === 'home'
-                  ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
-                  : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
-              }`}
+              className={`px-4 py-2.5 transition-colors border-b-2 ${currentTab === 'home'
+                ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
+                : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
+                }`}
             >
               {t.navHome}
             </button>
 
+            {/* Farmer Dashboard (when authenticated) */}
+            {farmerUser && (
+              <button
+                onClick={() => handleNav('farmer-dashboard')}
+                className={`px-4 py-2.5 transition-colors border-b-2 ${currentTab === 'farmer-dashboard'
+                  ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
+                  : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
+                  }`}
+              >
+                {lang === 'hi' ? 'किसान डैशबोर्ड' : 'Farmer Dashboard'}
+              </button>
+            )}
+
             {/* Book Slot */}
             <button
               onClick={() => handleNav('book')}
-              className={`px-4 py-2.5 transition-colors border-b-2 ${
-                currentTab === 'book'
-                  ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
-                  : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
-              }`}
+              className={`px-4 py-2.5 transition-colors border-b-2 ${currentTab === 'book'
+                ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
+                : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
+                }`}
             >
               {t.navBook}
             </button>
@@ -129,11 +145,10 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
             {/* Track Status */}
             <button
               onClick={() => handleNav('track')}
-              className={`px-4 py-2.5 transition-colors border-b-2 ${
-                currentTab === 'track'
-                  ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
-                  : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
-              }`}
+              className={`px-4 py-2.5 transition-colors border-b-2 ${currentTab === 'track'
+                ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
+                : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
+                }`}
             >
               {t.navTrack}
             </button>
@@ -142,11 +157,10 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
             <div className="relative">
               <button
                 onClick={() => { setCentresDropdownOpen(!centresDropdownOpen); setHelpDropdownOpen(false); }}
-                className={`px-4 py-2.5 flex items-center gap-1 transition-colors border-b-2 ${
-                  ['centres', 'calendar'].includes(currentTab)
-                    ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
-                    : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
-                }`}
+                className={`px-4 py-2.5 flex items-center gap-1 transition-colors border-b-2 ${['centres', 'calendar'].includes(currentTab)
+                  ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
+                  : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
+                  }`}
               >
                 <span>{t.navCentres}</span>
                 <ChevronDown className="w-3.5 h-3.5" />
@@ -174,11 +188,10 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
             {/* Dashboard */}
             <button
               onClick={() => handleNav('dashboard')}
-              className={`px-4 py-2.5 transition-colors border-b-2 ${
-                currentTab === 'dashboard'
-                  ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
-                  : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
-              }`}
+              className={`px-4 py-2.5 transition-colors border-b-2 ${currentTab === 'dashboard'
+                ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
+                : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
+                }`}
             >
               {t.navDashboard}
             </button>
@@ -186,11 +199,10 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
             {/* Grievance */}
             <button
               onClick={() => handleNav('grievance')}
-              className={`px-4 py-2.5 transition-colors border-b-2 ${
-                currentTab === 'grievance'
-                  ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
-                  : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
-              }`}
+              className={`px-4 py-2.5 transition-colors border-b-2 ${currentTab === 'grievance'
+                ? 'border-[#E0A526] text-[#E0A526] bg-[#1F5D2E]'
+                : 'border-transparent hover:text-[#E0A526] hover:bg-[#1F5D2E]'
+                }`}
             >
               {t.navGrievance}
             </button>
@@ -236,11 +248,10 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
           <div className="flex items-center">
             <button
               onClick={() => handleNav('staff')}
-              className={`px-3 py-1.5 rounded text-xs font-bold transition-all ${
-                currentTab === 'staff'
-                  ? 'bg-[#E0A526] text-[#1B1F1A]'
-                  : 'text-[#FAF8F1] hover:text-[#E0A526]'
-              }`}
+              className={`px-3 py-1.5 rounded text-xs font-bold transition-all ${currentTab === 'staff'
+                ? 'bg-[#E0A526] text-[#1B1F1A]'
+                : 'text-[#FAF8F1] hover:text-[#E0A526]'
+                }`}
             >
               {lang === 'hi' ? 'स्टाफ कतार प्रबंधन' : 'Staff Queue Board'}
             </button>
@@ -257,7 +268,7 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
                 <span className="font-serif font-bold text-lg text-[#1F5D2E]">
                   किसान<span className="text-[#E0A526]">Q</span> मेनू
                 </span>
-                <button 
+                <button
                   onClick={() => setMobileMenuOpen(false)}
                   className="p-1 rounded bg-[#EEF4E6] text-[#1B1F1A]"
                 >
@@ -315,9 +326,21 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
                 <Smartphone className="w-4 h-4 text-[#E0A526]" />
                 <span>{t.navSimulator}</span>
               </button>
+              {farmerUser ? (
+                <>
+                  <button onClick={() => handleNav('farmer-profile')} className="w-full text-left px-3 py-2.5 rounded font-semibold text-sm hover:bg-[#EEF4E6]">{lang === 'hi' ? 'मेरी प्रोफ़ाइल' : 'My Profile'}</button>
+                  <button onClick={() => handleNav('my-bookings')} className="w-full text-left px-3 py-2.5 rounded font-semibold text-sm hover:bg-[#EEF4E6]">{lang === 'hi' ? 'मेरी बुकिंग' : 'My Bookings'}</button>
+                  <button onClick={() => { onFarmerLogout?.(); setMobileMenuOpen(false); }} className="w-full text-left px-3 py-2.5 rounded font-semibold text-sm hover:bg-red-50 text-red-700">{t.logout} (Farmer)</button>
+                </>
+              ) : (
+                <>
+                  <button onClick={() => { onFarmerLoginClick?.(); setMobileMenuOpen(false); }} className="w-full text-left px-3 py-2.5 rounded font-bold text-sm bg-[#1F5D2E] text-white">{lang === 'hi' ? 'किसान लॉगिन' : 'Farmer Login'}</button>
+                  <button onClick={() => { onFarmerSignupClick?.(); setMobileMenuOpen(false); }} className="w-full text-left px-3 py-2.5 rounded font-bold text-sm bg-[#E0A526] text-[#1B1F1A]">{lang === 'hi' ? 'किसान पंजीकरण' : 'Farmer Sign Up'}</button>
+                </>
+              )}
               <button
                 onClick={() => handleNav('staff')}
-                className="w-full text-left px-3 py-2.5 rounded font-bold text-sm bg-[#E0A526] text-[#1B1F1A] flex items-center gap-2"
+                className="w-full text-left px-3 py-2.5 rounded font-bold text-sm border border-[#1F5D2E] text-[#1F5D2E] flex items-center gap-2"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>{t.loginStaff}</span>
@@ -326,7 +349,7 @@ export default function Header({ currentTab, setCurrentTab, t, lang, staffUser, 
 
             <div className="pt-4 border-t border-[#D9E2D2] text-xs text-[#5C6558] space-y-2">
               <p className="font-bold text-[#1F5D2E]">{t.helpline}</p>
-              <p>स्मार्ट इंडिया हैकाथॉन 2026 प्रोटोटाइप</p>
+              <p>{lang === 'hi' ? 'स्मार्ट मंडी डिजिटल उपार्जन पहल' : 'Smart Mandi Digital Procurement Platform'}</p>
             </div>
           </div>
         </div>

@@ -4,7 +4,7 @@ import {
   CheckCircle, AlertCircle, ArrowRight, User, Phone, Check
 } from 'lucide-react';
 
-export default function BookSlot({ preselectedCentre, onBookingComplete, lang }) {
+export default function BookSlot({ preselectedCentre, onBookingComplete, lang, farmerUser }) {
   const [centres, setCentres] = useState([]);
   const [selectedCentreId, setSelectedCentreId] = useState(preselectedCentre?.id || '');
   const [slots, setSlots] = useState([]);
@@ -20,7 +20,7 @@ export default function BookSlot({ preselectedCentre, onBookingComplete, lang })
   };
 
   // Form fields
-  const [farmerName, setFarmerName] = useState('');
+  const [farmerName, setFarmerName] = useState(farmerUser?.username || '');
   const [phone, setPhone] = useState('');
   const [crop, setCrop] = useState('Wheat');
   const [quantity, setQuantity] = useState(40.0);
@@ -83,9 +83,13 @@ export default function BookSlot({ preselectedCentre, onBookingComplete, lang })
 
     setSubmitting(true);
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (farmerUser?.access_token) {
+        headers['Authorization'] = `Bearer ${farmerUser.access_token}`;
+      }
       const res = await fetch('/api/v1/bookings', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           phone: cleanPhone,
           farmer_name: farmerName.trim(),

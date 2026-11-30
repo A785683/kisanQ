@@ -1,12 +1,25 @@
 import asyncio
 import random
-from datetime import date, time, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+
 from sqlalchemy import select
-from backend.app.database import engine, Base, AsyncSessionLocal
+
+from backend.app.config import settings
+from backend.app.database import AsyncSessionLocal, Base, engine
 from backend.app.models.models import (
-    Centre, Slot, Farmer, Booking, StatusEvent, User, UserRole, BookingStatus, Message, AuditLog
+    AuditLog,
+    Booking,
+    BookingStatus,
+    Centre,
+    Farmer,
+    Message,
+    Slot,
+    StatusEvent,
+    User,
+    UserRole,
 )
-from backend.app.utils.security import encrypt_phone, hash_phone, mask_phone, get_password_hash
+from backend.app.services.slot_generation_service import ensure_rolling_slots
+from backend.app.utils.security import encrypt_phone, get_password_hash, hash_phone, mask_phone
 
 CENTRES_DATA = [
     {
@@ -170,153 +183,77 @@ LAST_NAMES = [
 ]
 CROPS = ["Wheat", "Soybean", "Gram", "Mustard", "Paddy", "Tur"]
 
-async def seed_database():
-    print("Starting KisanQ database seeding...")
+async def seed_database(*, seed_demo_bookings: bool = False):
+    """Idempotent seed: safe for existing DB. Adds missing centres/users and rolling slots only."""
+    print("--- Seeding KisanQ database (idempotent) ---")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
     async with AsyncSessionLocal() as db:
-        # Check if already seeded
-        res = await db.execute(select(Centre))
-        if res.scalars().first():
-            print("Database already contains centres. Skipping duplicate seed.")
-            return
-
-        # 1. Insert Centres
-        centres = []
-        for c_data in CENTRES_DATA:
-            centre = Centre(**c_data)
+        # Centres: insert missing by code
+        existing_codes = set((await db.execute(select(Centre.code))).scalars().all())
+        created_centres = []
+        for c in CENTRES_DATA:
+            if c["code"] in existing_codes:
+                continue
+            centre = Centre(**c)
             db.add(centre)
-            centres.append(centre)
-        await db.commit()
-        for c in centres:
-            await db.refresh(c)
-        print(f"Inserted {len(centres)} procurement centres.")
+            created_centres.append(centre)
+        if created_centres:
+            await db.commit()
+        centres = (await db.execute(select(Centre).order_by(Centre.id.asc()))).scalars().all()
+        print(f"Centres ready: {len(centres)} (added {len(created_centres)})")
 
-        # 2. Insert Users (Staff & Admin)
-        admin_user = User(
-            username="admin",
-            hashed_password=get_password_hash("admin123"),
-            role=UserRole.ADMIN,
-            full_name="National Procurement Director"
-        )
-        staff_indore = User(
-            username="staff_indore",
-            hashed_password=get_password_hash("staff123"),
-            role=UserRole.STAFF,
-            centre_id=centres[0].id,
-            full_name="Shri Alok Sharma (Mandi Secretary, Indore)"
-        )
-        db.add_all([admin_user, staff_indore])
-        await db.commit()
-        print("Inserted staff and admin users.")
+        # Rolling slots for active centres
+        slot_result = await ensure_rolling_slots(db, days=settings.SLOT_GENERATION_DAYS)
+        print(f"Rolling slots ensured: {slot_result}")
 
-        # 3. Insert Slots for next 7 days for each centre
-        today = date.today()
-        all_slots = []
-        for c in centres:
-            for day_offset in range(8):  # today + 7 days
-                d = today + timedelta(days=day_offset)
-                for start_t, end_t in SLOT_WINDOWS:
-                    slot = Slot(
-                        centre_id=c.id,
-                        date=d,
-                        start_time=start_t,
-                        end_time=end_t,
-                        total_capacity=12,
-                        booked_count=0,
-                        version=1
-                    )
-                    db.add(slot)
-                    all_slots.append(slot)
-        await db.commit()
-        for s in all_slots:
-            await db.refresh(s)
-        print(f"Inserted {len(all_slots)} time slots across centres.")
-
-        # 4. Insert 200 Sample Farmers
-        farmers = []
-        for i in range(200):
-            p_num = f"98{random.randint(10000000, 99999999)}"
-            name = f"{random.choice(FIRST_NAMES)} {random.choice(LAST_NAMES)}"
-            c = random.choice(centres)
-            farmer = Farmer(
-                phone_encrypted=encrypt_phone(p_num),
-                phone_hash=hash_phone(p_num),
-                phone_masked=mask_phone(p_num),
-                name=name,
-                state=c.state,
-                district=c.district,
-                language_pref="hi"
-            )
-            db.add(farmer)
-            farmers.append(farmer)
-        await db.commit()
-        for f in farmers:
-            await db.refresh(f)
-        print(f"Inserted {len(farmers)} realistic sample farmers.")
-
-        # 5. Insert Sample Bookings in every status
-        # Stages: BOOKED -> ARRIVED -> WEIGHED -> QUALITY_CHECK -> PROCURED -> PAYMENT
-        statuses = [
-            BookingStatus.BOOKED,
-            BookingStatus.ARRIVED,
-            BookingStatus.WEIGHED,
-            BookingStatus.QUALITY_CHECK,
-            BookingStatus.PROCURED,
-            BookingStatus.PAYMENT
+        # Users: create only missing
+        existing_usernames = set((await db.execute(select(User.username))).scalars().all())
+        if "admin" not in existing_usernames:
+            db.add(User(username="admin", hashed_password=get_password_hash("admin123"), role=UserRole.ADMIN, centre_id=None, full_name="National Procurement Director"))
+        code_to_centre = {c.code: c for c in centres}
+        staff_accounts = [
+            ("staff_indore", "staff123", "KQ-MP-IND-01", "Shri Alok Sharma (Mandi Secretary, Indore)"),
+            ("staff_ujjain", "staff123", "KQ-MP-UJJ-02", "Mandi Staff Ujjain"),
+            ("staff_bhopal", "staff123", "KQ-MP-BHP-03", "Mandi Staff Bhopal"),
         ]
-        
-        # Distribute 120 bookings across today's slots for Indore and other centres
-        today_indore_slots = [s for s in all_slots if s.centre_id == centres[0].id and s.date == today]
-        booking_count = 0
-
-        for i, farmer in enumerate(farmers[:80]):
-            slot = today_indore_slots[i % len(today_indore_slots)] if today_indore_slots else all_slots[0]
-            if slot.booked_count < slot.total_capacity:
-                slot.booked_count += 1
-                status = statuses[i % len(statuses)]
-                crop = random.choice(["Wheat", "Soybean", "Gram", "Mustard"])
-                qty = round(random.uniform(20.0, 95.0), 1)
-                
-                parts = centres[0].code.split("-")
-                short = parts[2] if len(parts) >= 3 else "IND"
-                token_num = f"KQ-{short}-26-{1000 + i}"
-                booking_code = f"BK{random.randint(10000, 99999)}"
-
-                b = Booking(
-                    token_number=token_num,
-                    booking_code=booking_code,
-                    farmer_id=farmer.id,
-                    slot_id=slot.id,
-                    centre_id=slot.centre_id,
-                    crop=crop,
-                    quantity_quintals=qty,
-                    status=status,
-                    eta_minutes=max(5.0, 15.0 * (i % 6)),
-                    eta_alert_sent=(status != BookingStatus.BOOKED),
-                    created_at=datetime.now(timezone.utc) - timedelta(hours=random.randint(1, 12)),
-                    updated_at=datetime.now(timezone.utc)
-                )
-                db.add(b)
-                await db.flush()
-
-                # Status event
-                ev = StatusEvent(
-                    booking_id=b.id,
-                    from_status=BookingStatus.BOOKED.value if status != BookingStatus.BOOKED else None,
-                    to_status=status.value,
-                    note=f"Sample initial seed state: {status.value}",
-                    is_manual=False,
-                    updated_by="seed_data",
-                    timestamp=b.created_at
-                )
-                db.add(ev)
-                booking_count += 1
-
+        for uname, pwd, code, fullname in staff_accounts:
+            if uname in existing_usernames:
+                continue
+            centre = code_to_centre.get(code)
+            db.add(User(username=uname, hashed_password=get_password_hash(pwd), role=UserRole.STAFF, centre_id=centre.id if centre else None, full_name=fullname))
         await db.commit()
-        print(f"Inserted {booking_count} sample bookings across all lifecycle stages.")
-        print("Database seeding completed successfully.")
+        print("Staff/admin users ensured.")
+
+        if seed_demo_bookings:
+            existing = (await db.execute(select(Booking.id).limit(1))).scalar_one_or_none()
+            if existing:
+                print("Demo bookings requested but bookings already exist; skipping.")
+            else:
+                print("Creating small demo booking set (explicitly requested)...")
+                # minimal safe demo data only when DB has no bookings
+                farmers = []
+                for i in range(10):
+                    phone = f"989000{i:04d}"
+                    farmers.append(Farmer(phone_encrypted=encrypt_phone(phone), phone_hash=hash_phone(phone), phone_masked=mask_phone(phone), name=f"Demo Farmer {i+1}", state="Madhya Pradesh", district="Indore", language_pref="hi"))
+                db.add_all(farmers)
+                await db.commit()
+                for f in farmers:
+                    await db.refresh(f)
+                slots = (await db.execute(select(Slot).order_by(Slot.date.asc(), Slot.start_time.asc()).limit(20))).scalars().all()
+                for i, s in enumerate(slots[:10]):
+                    if s.booked_count >= s.total_capacity:
+                        continue
+                    b = Booking(token_number=f"KQ-DEMO-26-{3000+i}", booking_code=f"BKD{i:04d}", farmer_id=farmers[i].id, slot_id=s.id, centre_id=s.centre_id, crop="Wheat", quantity_quintals=20.0+i, status=BookingStatus.BOOKED, eta_minutes=15.0, created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc))
+                    s.booked_count += 1
+                    db.add(b)
+                    await db.flush()
+                    db.add(StatusEvent(booking_id=b.id, from_status=None, to_status=BookingStatus.BOOKED.value, note="Demo seed", is_manual=False, updated_by="seed_script", timestamp=datetime.now(timezone.utc)))
+                await db.commit()
+                print("Demo bookings created.")
+        print("Seed complete.")
+
 
 if __name__ == "__main__":
     asyncio.run(seed_database())

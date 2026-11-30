@@ -5,13 +5,14 @@ from sqlalchemy import select, and_, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.config import settings
 from backend.app.database import get_db
-from backend.app.models.models import Centre, Slot, Booking, Message, BookingStatus
+from backend.app.models.models import Centre, Slot, Booking, Message, BookingStatus, Farmer
 from backend.app.schemas.schemas import InboundSMS, InboundIVR, CommsMessageResponse
 from backend.app.services.slot_service import book_slot_atomic
 from backend.app.services.status_tracker_service import cancel_booking_atomic
 from backend.app.services.notify_engine import get_comms_provider
 from backend.app.utils.security import mask_phone
 from backend.app.api.auth import get_current_user
+from backend.app.utils.security import hash_phone
 
 router = APIRouter(prefix="/simulator", tags=["SMS & IVR Simulator"])
 
@@ -136,6 +137,12 @@ async def handle_inbound_sms(payload: InboundSMS, db: AsyncSession = Depends(get
             await comms.send_sms(db, phone, reply)
             return {"reply": reply}
 
+        farmer = await db.get(Farmer, b.farmer_id)
+        if not farmer or farmer.phone_hash != hash_phone(phone):
+            reply = "किसानQ: इस टोकन की जानकारी केवल पंजीकृत मोबाइल नंबर से प्राप्त की जा सकती है।"
+            await comms.send_sms(db, phone, reply)
+            return {"reply": reply}
+
         c = await db.get(Centre, b.centre_id)
         reply = (
             f"किसानQ स्थिति रिपोर्ट:\n"
@@ -150,30 +157,28 @@ async def handle_inbound_sms(payload: InboundSMS, db: AsyncSession = Depends(get
 
     elif cmd == "CANCEL":
         if len(parts) < 2:
-            reply = "कृपया टोकन नंबर दर्ज करें। प्रारूप: CANCEL KQ-IND-26-XXXX"
+            reply = "????? ???? ???? ???? ????? ???????: CANCEL KQ-IND-26-XXXX"
             await comms.send_sms(db, phone, reply)
             return {"reply": reply}
         token = parts[1].upper()
         b_res = await db.execute(select(Booking).where(Booking.token_number == token))
         b = b_res.scalar_one_or_none()
         if not b:
-            reply = f"टोकन {token} नहीं मिला।"
+            reply = f"???? {token} ???? ?????"
             await comms.send_sms(db, phone, reply)
             return {"reply": reply}
-
+        farmer = await db.get(Farmer, b.farmer_id)
+        if not farmer or farmer.phone_hash != hash_phone(phone):
+            reply = "?????Q: ?? ???? ?? ???? ??????? ?????? ???? ?? ?????? ???? ?? ???? ???"
+            await comms.send_sms(db, phone, reply)
+            return {"reply": reply}
         try:
-            await cancel_booking_atomic(
-                db=db,
-                booking_id=b.id,
-                reason="Cancelled via SMS command",
-                updated_by="sms_gateway"
-            )
-            reply = f"किसानQ: आपका टोकन {token} सफलतापूर्वक निरस्त कर दिया गया है।"
-        except HTTPException as exc:
-            if exc.status_code == status.HTTP_400_BAD_REQUEST:
-                reply = f"किसानQ: आपका टोकन {token} पहले ही निरस्त किया जा चुका है।"
-            else:
-                reply = f"टोकन {token} निरस्त करने में त्रुटि: {exc.detail}"
+            await cancel_booking_atomic(db, b.id, reason="SMS Cancel", updated_by="sms_channel", user_role="farmer")
+            reply = f"?????Q: ???? ???? {token} ??????????? ?????? ?? ???? ??? ???"
+        except HTTPException as e:
+            reply = f"?????Q: {e.detail}"
+        except Exception:
+            reply = "?????Q: ?????????? ??? ?????? ???? ????? ???? ?????? ?????"
         await comms.send_sms(db, phone, reply)
         return {"reply": reply}
 

@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Search, Compass, Clock, CheckCircle2, AlertTriangle, 
+import {
+  Search, Compass, Clock, CheckCircle2, AlertTriangle,
   XCircle, Calendar, ArrowRight, ShieldCheck, Truck, Scale, FileCheck2, IndianRupee
 } from 'lucide-react';
 
-export default function TrackStatus({ initialToken, lang }) {
-  const [tokenInput, setTokenInput] = useState(initialToken || 'KQ-IND-26-1000');
+export default function TrackStatus({ initialToken, lang, farmerUser }) {
+  const [tokenInput, setTokenInput] = useState(initialToken || '');
+  const [phoneLast4, setPhoneLast4] = useState('');
   const [loading, setLoading] = useState(false);
   const [bookingData, setBookingData] = useState(null);
   const [timeline, setTimeline] = useState([]);
@@ -23,9 +24,8 @@ export default function TrackStatus({ initialToken, lang }) {
 
   useEffect(() => {
     if (initialToken) {
+      setTokenInput(initialToken);
       handleSearch(initialToken);
-    } else {
-      handleSearch('KQ-IND-26-1000');
     }
   }, [initialToken]);
 
@@ -45,7 +45,10 @@ export default function TrackStatus({ initialToken, lang }) {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`/api/v1/bookings/track/${q}`);
+      const headers = {};
+      if (farmerUser?.access_token) headers['Authorization'] = `Bearer ${farmerUser.access_token}`;
+      const qs = phoneLast4.trim() ? `?phone_last4=${encodeURIComponent(phoneLast4.trim())}` : '';
+      const res = await fetch(`/api/v1/bookings/track/${encodeURIComponent(q)}${qs}`, { headers });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.detail || 'Token not found');
@@ -100,7 +103,7 @@ export default function TrackStatus({ initialToken, lang }) {
           {lang === 'hi' ? 'टोकन स्थिति एवं लाइव प्रतीक्षा समय' : 'Track Token & Live Mandi ETA'}
         </h1>
         <p className="text-xs sm:text-sm text-[#5C6558] mt-1">
-          {lang === 'hi' 
+          {lang === 'hi'
             ? 'अपना टोकन नंबर (उदा: KQ-IND-26-1000) अथवा बुकिंग कोड दर्ज कर मंडी कतार स्थिति देखें।'
             : 'Enter your Token Number or Booking Code to monitor your progress in the queue.'
           }
@@ -109,17 +112,28 @@ export default function TrackStatus({ initialToken, lang }) {
 
       {/* Search Input Box */}
       <div className="bg-white rounded p-4 border border-[#B8C7AD] shadow-xs mb-6">
-        <form onSubmit={(e) => { e.preventDefault(); handleSearch(); }} className="flex gap-2">
+        <form onSubmit={(e) => { e.preventDefault(); handleSearch(); }} className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <Search className="w-4 h-4 absolute left-3 top-3 text-[#5C6558]" />
             <input
               type="text"
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value.toUpperCase())}
-              placeholder={lang === 'hi' ? 'टोकन नंबर (उदा: KQ-IND-26-1000) या BK...' : 'Enter Token (e.g. KQ-IND-26-1000)'}
+              placeholder={lang === 'hi' ? 'टोकन नंबर या बुकिंग कोड दर्ज करें' : 'Enter Token Number or Booking Code'}
               className="w-full bg-[#FAF8F1] border border-[#B8C7AD] rounded pl-9 pr-3 py-2.5 text-xs font-mono font-bold uppercase tracking-wider focus:ring-2 focus:ring-[#1F5D2E]"
+              required
             />
           </div>
+          {!farmerUser && (
+            <input
+              type="tel"
+              maxLength={4}
+              value={phoneLast4}
+              onChange={(e) => setPhoneLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder={lang === 'hi' ? 'मोबाइल के अंतिम 4 अंक' : 'Mobile last 4 digits'}
+              className="sm:w-44 bg-[#FAF8F1] border border-[#B8C7AD] rounded px-3 py-2.5 text-xs font-mono font-bold focus:ring-2 focus:ring-[#1F5D2E]"
+            />
+          )}
           <button
             type="submit"
             disabled={loading}
@@ -147,11 +161,10 @@ export default function TrackStatus({ initialToken, lang }) {
       {bookingData && (
         <div className="space-y-6">
           {/* Main Status & ETA Banner */}
-          <div className={`rounded p-6 shadow-md border ${
-            bookingData.status === 'CANCELLED'
+          <div className={`rounded p-6 shadow-md border ${bookingData.status === 'CANCELLED'
               ? 'bg-red-50 border-red-300 text-red-900'
               : 'bg-[#1F5D2E] text-white border-[#164522]'
-          }`}>
+            }`}>
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <div>
                 <span className="text-xs text-[#E0A526] font-bold uppercase tracking-wider">
@@ -203,24 +216,21 @@ export default function TrackStatus({ initialToken, lang }) {
                   <div key={st.key} className="flex flex-col items-center relative">
                     {/* Connecting Line */}
                     {i < STAGES.length - 1 && (
-                      <div className={`absolute top-4 left-1/2 w-full h-1 -z-0 ${
-                        currentIdx > i ? 'bg-[#2E7D32]' : 'bg-gray-200'
-                      }`}></div>
+                      <div className={`absolute top-4 left-1/2 w-full h-1 -z-0 ${currentIdx > i ? 'bg-[#2E7D32]' : 'bg-gray-200'
+                        }`}></div>
                     )}
 
-                    <div className={`w-9 h-9 rounded-full flex items-center justify-center z-10 transition-all ${
-                      isCurrent
+                    <div className={`w-9 h-9 rounded-full flex items-center justify-center z-10 transition-all ${isCurrent
                         ? 'bg-[#E0A526] text-[#1B1F1A] ring-4 ring-[#FAF8F1] shadow-md font-bold'
                         : isPassed
-                        ? 'bg-[#2E7D32] text-white shadow-xs'
-                        : 'bg-gray-100 text-gray-400 border border-gray-300'
-                    }`}>
+                          ? 'bg-[#2E7D32] text-white shadow-xs'
+                          : 'bg-gray-100 text-gray-400 border border-gray-300'
+                      }`}>
                       <IconC className="w-4 h-4" />
                     </div>
 
-                    <span className={`text-[11px] font-bold mt-2 ${
-                      isCurrent ? 'text-[#1F5D2E]' : isPassed ? 'text-[#1B1F1A]' : 'text-gray-400'
-                    }`}>
+                    <span className={`text-[11px] font-bold mt-2 ${isCurrent ? 'text-[#1F5D2E]' : isPassed ? 'text-[#1B1F1A]' : 'text-gray-400'
+                      }`}>
                       {lang === 'hi' ? st.labelHi : st.labelEn}
                     </span>
                   </div>
@@ -237,19 +247,17 @@ export default function TrackStatus({ initialToken, lang }) {
 
                 return (
                   <div key={st.key} className="flex items-center gap-3">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
-                      isCurrent
+                    <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${isCurrent
                         ? 'bg-[#E0A526] text-[#1B1F1A] font-bold ring-2 ring-[#1F5D2E]'
                         : isPassed
-                        ? 'bg-[#2E7D32] text-white'
-                        : 'bg-gray-100 text-gray-400 border border-gray-300'
-                    }`}>
+                          ? 'bg-[#2E7D32] text-white'
+                          : 'bg-gray-100 text-gray-400 border border-gray-300'
+                      }`}>
                       <IconC className="w-4 h-4" />
                     </div>
                     <div className="flex-1">
-                      <span className={`text-xs font-bold ${
-                        isCurrent ? 'text-[#1F5D2E]' : isPassed ? 'text-[#1B1F1A]' : 'text-gray-400'
-                      }`}>
+                      <span className={`text-xs font-bold ${isCurrent ? 'text-[#1F5D2E]' : isPassed ? 'text-[#1B1F1A]' : 'text-gray-400'
+                        }`}>
                         {lang === 'hi' ? st.labelHi : st.labelEn}
                       </span>
                     </div>

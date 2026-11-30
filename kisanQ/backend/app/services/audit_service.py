@@ -14,10 +14,10 @@ async def log_audit(
     entity_id: str,
     details: Any = None,
     user_id: str = "system",
-    ip_address: str = "127.0.0.1"
-) -> AuditLog:
+    ip_address: str = "127.0.0.1",
+) -> AuditLog | None:
     if isinstance(details, (dict, list)):
-        details_str = json.dumps(details)
+        details_str = json.dumps(details, ensure_ascii=False)
     else:
         details_str = str(details) if details is not None else ""
 
@@ -28,8 +28,14 @@ async def log_audit(
         entity_id=str(entity_id),
         details=details_str,
         ip_address=ip_address,
-        timestamp=datetime.now(timezone.utc)
+        timestamp=datetime.now(timezone.utc),
     )
     db.add(entry)
-    await db.commit()
-    return entry
+    try:
+        await db.commit()
+        await db.refresh(entry)
+        return entry
+    except Exception:
+        await db.rollback()
+        logger.exception("Failed to write audit log action=%s entity=%s:%s", action, entity_type, entity_id)
+        return None

@@ -1,14 +1,21 @@
-from typing import List, Optional
 from datetime import date, timedelta
+from typing import List, Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select, and_
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from backend.app.database import get_db
-from backend.app.models.models import Slot, Centre
-from backend.app.schemas.schemas import SlotResponse, SlotCapacityUpdate
+
 from backend.app.api.auth import require_role
+from backend.app.database import get_db
+from backend.app.models.models import Centre, Slot
+from backend.app.schemas.schemas import SlotCapacityUpdate, SlotResponse
 
 router = APIRouter(prefix="/slots", tags=["Slots"])
+
+
+def _ensure_centre_access(user: dict, centre_id: int) -> None:
+    if user.get("role") == "staff" and user.get("centre_id") is not None and int(user.get("centre_id")) != int(centre_id):
+        raise HTTPException(status_code=403, detail="Staff user is not authorized for this centre.")
 
 @router.get("", response_model=List[SlotResponse])
 async def list_slots_for_date(
@@ -86,25 +93,29 @@ async def get_slot_calendar(
         })
     return list(calendar_data.values())
 
-@router.patch("/{slot_id}/capacity", dependencies=[Depends(require_role(["staff", "admin"]))])
+@router.patch("/{slot_id}/capacity")
 async def update_slot_capacity(
     slot_id: int,
     payload: SlotCapacityUpdate,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    user: dict = Depends(require_role(["staff", "admin"])),
 ):
-    stmt = select(Slot).where(Slot.id == slot_id)
-    result = await db.execute(stmt)
-    slot = result.scalar_one_or_none()
+    slot = (await db.execute(select(Slot).where(Slot.id == slot_id))).scalar_one_or_none()
     if not slot:
         raise HTTPException(status_code=404, detail="Slot not found.")
-    
+
+    _ensure_centre_access(user, slot.centre_id)
+
     if payload.total_capacity < slot.booked_count:
         raise HTTPException(
-            status_code=400, 
-            detail=f"Cannot reduce capacity below current booked count ({slot.booked_count})."
+            status_code=400,
+            detail=f"Cannot reduce capacity below current booked count ({slot.booked_count}).",
         )
+    if payload.total_capacity < 1 or payload.total_capacity > 500:
+        raise HTTPException(status_code=400, detail="Capacity must be between 1 and 500.")
 
     slot.total_capacity = payload.total_capacity
+    slot.version = (slot.version or 1) + 1
     await db.commit()
     await db.refresh(slot)
     return {
@@ -112,5 +123,5 @@ async def update_slot_capacity(
         "slot_id": slot.id,
         "new_capacity": slot.total_capacity,
         "booked_count": slot.booked_count,
-        "available": slot.total_capacity - slot.booked_count
+        "available": slot.total_capacity - slot.booked_count,
     }
