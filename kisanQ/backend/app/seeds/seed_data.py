@@ -208,23 +208,34 @@ async def seed_database(*, seed_demo_bookings: bool = False):
         slot_result = await ensure_rolling_slots(db, days=settings.SLOT_GENERATION_DAYS)
         print(f"Rolling slots ensured: {slot_result}")
 
-        # Users: create only missing
+        # Users: create only missing (never use hardcoded defaults in production)
+        is_prod = (settings.ENVIRONMENT or "development").lower() == "production"
+        admin_pwd = (settings.SEED_ADMIN_PASSWORD or "").strip() or (None if is_prod else "admin123")
+        staff_pwd = (settings.SEED_STAFF_PASSWORD or "").strip() or (None if is_prod else "staff123")
+
         existing_usernames = set((await db.execute(select(User.username))).scalars().all())
         if "admin" not in existing_usernames:
-            db.add(User(username="admin", hashed_password=get_password_hash("admin123"), role=UserRole.ADMIN, centre_id=None, full_name="National Procurement Director"))
+            if admin_pwd:
+                db.add(User(username="admin", hashed_password=get_password_hash(admin_pwd), role=UserRole.ADMIN, centre_id=None, full_name="National Procurement Director"))
+            else:
+                print("Skipping 'admin' user seed in production: SEED_ADMIN_PASSWORD not set.")
+
         code_to_centre = {c.code: c for c in centres}
         staff_accounts = [
-            ("staff_indore", "staff123", "KQ-MP-IND-01", "Shri Alok Sharma (Mandi Secretary, Indore)"),
-            ("staff_ujjain", "staff123", "KQ-MP-UJJ-02", "Mandi Staff Ujjain"),
-            ("staff_bhopal", "staff123", "KQ-MP-BHP-03", "Mandi Staff Bhopal"),
+            ("staff_indore", "KQ-MP-IND-01", "Shri Alok Sharma (Mandi Secretary, Indore)"),
+            ("staff_ujjain", "KQ-MP-UJJ-02", "Mandi Staff Ujjain"),
+            ("staff_bhopal", "KQ-MP-BHP-03", "Mandi Staff Bhopal"),
         ]
-        for uname, pwd, code, fullname in staff_accounts:
-            if uname in existing_usernames:
-                continue
-            centre = code_to_centre.get(code)
-            db.add(User(username=uname, hashed_password=get_password_hash(pwd), role=UserRole.STAFF, centre_id=centre.id if centre else None, full_name=fullname))
+        if staff_pwd:
+            for uname, code, fullname in staff_accounts:
+                if uname in existing_usernames:
+                    continue
+                centre = code_to_centre.get(code)
+                db.add(User(username=uname, hashed_password=get_password_hash(staff_pwd), role=UserRole.STAFF, centre_id=centre.id if centre else None, full_name=fullname))
+        else:
+            print("Skipping staff user seed in production: SEED_STAFF_PASSWORD not set.")
         await db.commit()
-        print("Staff/admin users ensured.")
+        print("Staff/admin user check complete.")
 
         if seed_demo_bookings:
             existing = (await db.execute(select(Booking.id).limit(1))).scalar_one_or_none()

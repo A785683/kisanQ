@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { apiUrl } from '../utils/api';
 import { Calendar, Package, Clock, AlertCircle, RefreshCw, XCircle } from 'lucide-react';
 
 export default function MyBookings({ lang, farmerUser, onTrack, onNavigateLogin }) {
@@ -11,7 +12,7 @@ export default function MyBookings({ lang, farmerUser, onTrack, onNavigateLogin 
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/v1/bookings/my', {
+      const res = await fetch(apiUrl('/api/v1/bookings/my'), {
         headers: { Authorization: `Bearer ${farmerUser?.access_token || ''}` },
       });
       const data = await res.json().catch(() => []);
@@ -34,7 +35,7 @@ export default function MyBookings({ lang, farmerUser, onTrack, onNavigateLogin 
       return;
     }
     try {
-      const res = await fetch(`/api/v1/bookings/${b.id}/cancel`, {
+      const res = await fetch(apiUrl(`/api/v1/bookings/${b.id}/cancel`), {
         method: 'POST',
         headers: { Authorization: `Bearer ${farmerUser?.access_token || ''}` },
       });

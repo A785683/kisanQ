@@ -27,6 +27,12 @@ async def lifespan(app: FastAPI):
                 await conn.execute(text("PRAGMA foreign_keys=ON"))
         logger.info("Database schema check complete.")
 
+    if settings.AUTO_SEED_ON_STARTUP:
+        from backend.app.seeds.seed_data import seed_database
+
+        logger.info("AUTO_SEED_ON_STARTUP=true: ensuring initial centres, rolling slots, and staff accounts...")
+        await seed_database(seed_demo_bookings=False)
+
     await init_redis()
     try:
         yield

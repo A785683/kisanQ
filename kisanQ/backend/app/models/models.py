@@ -17,8 +17,30 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
+from sqlalchemy.types import TypeDecorator
 
 from backend.app.database import Base
+
+
+class UTCDateTime(TypeDecorator):
+    """Stores UTC datetimes as naive TIMESTAMP in PostgreSQL/SQLite and returns UTC-aware datetimes."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is not None:
+            return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
 
 class BookingStatus(str, enum.Enum):
     BOOKED = "BOOKED"
@@ -51,9 +73,9 @@ class Farmer(Base):
     village = Column(String(80), nullable=True)
     pin_code = Column(String(10), nullable=True)
     language_pref = Column(String(10), default="hi")  # 'hi' or 'en'
-    last_login_at = Column(DateTime, nullable=True)
-    profile_completed_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    last_login_at = Column(UTCDateTime, nullable=True)
+    profile_completed_at = Column(UTCDateTime, nullable=True)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
     bookings = relationship("Booking", back_populates="farmer")
 
@@ -70,7 +92,7 @@ class Centre(Base):
     operating_hours = Column(String(60), default="08:00 AM - 05:00 PM")
     crops_accepted = Column(String(255), default="Wheat,Paddy,Mustard,Gram,Soybean,Tur")
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
     slots = relationship("Slot", back_populates="centre")
     bookings = relationship("Booking", back_populates="centre")
@@ -116,9 +138,9 @@ class Booking(Base):
     eta_alert_sent = Column(Boolean, default=False)
     auth_mode = Column(String(30), default="legacy")  # legacy, otp_verified, farmer_jwt
     cancellation_reason = Column(Text, nullable=True)
-    cancelled_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
-    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    cancelled_at = Column(UTCDateTime, nullable=True)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
     farmer = relationship("Farmer", back_populates="bookings")
     slot = relationship("Slot", back_populates="bookings")
@@ -136,7 +158,7 @@ class StatusEvent(Base):
     is_manual = Column(Boolean, default=False)
     manual_reason = Column(Text, nullable=True)
     updated_by = Column(String(100), default="system")
-    timestamp = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    timestamp = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
     booking = relationship("Booking", back_populates="status_events")
 
@@ -150,7 +172,7 @@ class Message(Base):
     direction = Column(String(10), default="OUTBOUND")  # OUTBOUND, INBOUND
     content = Column(Text, nullable=False)
     status = Column(String(20), default="SENT")  # SENT, DELIVERED, RECEIVED
-    timestamp = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    timestamp = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc), index=True)
 
 class User(Base):
     __tablename__ = "users"
@@ -161,7 +183,7 @@ class User(Base):
     role = Column(SQLEnum(UserRole), default=UserRole.STAFF, nullable=False)
     centre_id = Column(Integer, ForeignKey("centres.id"), nullable=True)
     full_name = Column(String(100), default="")
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
 class AuditLog(Base):
     __tablename__ = "audit_log"
@@ -177,7 +199,7 @@ class AuditLog(Base):
     entity_id = Column(String(50), nullable=False)
     details = Column(Text, nullable=True)
     ip_address = Column(String(50), default="127.0.0.1")
-    timestamp = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    timestamp = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class OTPChallenge(Base):
@@ -190,13 +212,13 @@ class OTPChallenge(Base):
     phone_hash = Column(String(64), nullable=False, index=True)
     phone_masked = Column(String(20), nullable=False)
     otp_hash = Column(String(128), nullable=False)
-    expires_at = Column(DateTime, nullable=False)
+    expires_at = Column(UTCDateTime, nullable=False)
     attempts = Column(Integer, default=0, nullable=False)
     max_attempts = Column(Integer, default=5, nullable=False)
-    consumed_at = Column(DateTime, nullable=True)
-    last_sent_at = Column(DateTime, nullable=False)
+    consumed_at = Column(UTCDateTime, nullable=True)
+    last_sent_at = Column(UTCDateTime, nullable=False)
     request_ip = Column(String(64), nullable=True)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class IdempotencyKey(Base):
@@ -212,5 +234,5 @@ class IdempotencyKey(Base):
     request_hash = Column(String(128), nullable=False)
     response_status = Column(Integer, nullable=False)
     response_body = Column(Text, nullable=False)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
-    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+    expires_at = Column(UTCDateTime, nullable=False)

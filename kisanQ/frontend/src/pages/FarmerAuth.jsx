@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiUrl } from '../utils/api';
 import {
   Phone, User, MapPin, Languages, ShieldCheck, KeyRound,
   AlertCircle, CheckCircle2, LogIn, UserPlus, RefreshCw
@@ -78,7 +79,7 @@ export default function FarmerAuth({ lang, onAuthSuccess, initialMode = 'login' 
     setError('');
     setInfo('');
     try {
-      const res = await fetch('/api/v1/auth/request-otp', {
+      const res = await fetch(apiUrl('/api/v1/auth/request-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, purpose: isResend ? undefined : 'login' }),
@@ -113,7 +114,7 @@ export default function FarmerAuth({ lang, onAuthSuccess, initialMode = 'login' 
 
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/auth/farmer/register', {
+      const res = await fetch(apiUrl('/api/v1/auth/farmer/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -171,7 +172,7 @@ export default function FarmerAuth({ lang, onAuthSuccess, initialMode = 'login' 
         payload.pin_code = form.pin_code;
         payload.language_pref = form.language_pref || lang || 'hi';
       }
-      const res = await fetch('/api/v1/auth/verify-otp', {
+      const res = await fetch(apiUrl('/api/v1/auth/verify-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

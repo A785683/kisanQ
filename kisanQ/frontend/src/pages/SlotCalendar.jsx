@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiUrl } from '../utils/api';
 import { Calendar, Warehouse, CheckCircle2, ChevronRight } from 'lucide-react';
 
 export default function SlotCalendar({ onSelectCentreDate, lang }) {
@@ -8,7 +9,7 @@ export default function SlotCalendar({ onSelectCentreDate, lang }) {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    fetch('/api/v1/centres')
+    fetch(apiUrl('/api/v1/centres'))
       .then((r) => r.json())
       .then((data) => {
         setCentres(data);
@@ -20,7 +21,7 @@ export default function SlotCalendar({ onSelectCentreDate, lang }) {
   useEffect(() => {
     if (!selectedCentreId) return;
     setLoading(true);
-    fetch(`/api/v1/slots/calendar?centre_id=${selectedCentreId}&days=7`)
+    fetch(apiUrl(`/api/v1/slots/calendar?centre_id=${selectedCentreId}&days=7`))
       .then((r) => r.json())
       .then((data) => setCalendarData(data))
       .catch(console.error)

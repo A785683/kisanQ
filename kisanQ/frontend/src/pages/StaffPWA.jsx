@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { apiUrl, wsUrl } from '../utils/api';
 import {
   ShieldCheck, Users, PhoneCall, Check, Clock, AlertTriangle,
   WifiOff, RefreshCw, LogIn, Scale, Shield, FileCheck2,
@@ -64,7 +65,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
       return;
     }
     if (staffUser.role === 'admin') {
-      fetch('/api/v1/centres')
+      fetch(apiUrl('/api/v1/centres'))
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error('Failed to load centres'))))
         .then((data) => {
           setCentres(data);
@@ -86,7 +87,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
     }
     setLoadingBoard(true);
     try {
-      const res = await fetch(`/api/v1/staff/board/${centreId}`, {
+      const res = await fetch(apiUrl(`/api/v1/staff/board/${centreId}`), {
         headers: {
           'Authorization': `Bearer ${staffUser?.access_token || ''}`
         }
@@ -125,9 +126,8 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
 
     const connectWebSocket = () => {
       if (isUnmounted || !navigator.onLine) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws/queue/${centreId}`;
-      const ws = new WebSocket(wsUrl);
+      const socketUrl = wsUrl(`/ws/queue/${centreId}`);
+      const ws = new WebSocket(socketUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -186,7 +186,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
     setLoginError('');
     setLoginLoading(true);
     try {
-      const res = await fetch('/api/v1/auth/staff-login', {
+      const res = await fetch(apiUrl('/api/v1/auth/staff-login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password })
@@ -210,7 +210,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
     setBoardError('');
     setBoardNotice('');
     try {
-      const res = await fetch(`/api/v1/staff/call-next/${centreId}`, {
+      const res = await fetch(apiUrl(`/api/v1/staff/call-next/${centreId}`), {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${staffUser?.access_token || ''}`
@@ -261,7 +261,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
     }
 
     try {
-      const res = await fetch(`/api/v1/staff/update-status/${bookingId}`, {
+      const res = await fetch(apiUrl(`/api/v1/staff/update-status/${bookingId}`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -296,7 +296,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
 
     setSyncing(true);
     try {
-      const res = await fetch('/api/v1/staff/sync-offline', {
+      const res = await fetch(apiUrl('/api/v1/staff/sync-offline'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -351,7 +351,7 @@ export default function StaffPWA({ staffUser, onLoginSuccess, onLogout, lang }) 
 
   const loadAuditLogs = async () => {
     try {
-      const res = await fetch('/api/v1/staff/audit-log?limit=30', {
+      const res = await fetch(apiUrl('/api/v1/staff/audit-log?limit=30'), {
         headers: {
           'Authorization': `Bearer ${staffUser?.access_token || ''}`
         }

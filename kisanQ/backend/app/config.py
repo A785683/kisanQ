@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     # Phase 2A - startup behavior
     AUTO_CREATE_SCHEMA: bool = True
     AUTO_SEED_ON_STARTUP: bool = False
+    SEED_ADMIN_PASSWORD: str = ""
+    SEED_STAFF_PASSWORD: str = ""
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":

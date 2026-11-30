@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiUrl } from '../utils/api';
 import {
   BarChart3, TrendingUp, Users, Scale, MessageSquare,
   Warehouse, CheckCircle, Clock, Percent, AlertCircle
@@ -26,7 +27,7 @@ export default function AdminDashboard({ lang, staffUser, onNavigateStaff }) {
     setStaffErr('');
     setCreatingStaff(true);
     try {
-      const res = await fetch('/api/v1/admin/staff-users', {
+      const res = await fetch(apiUrl('/api/v1/admin/staff-users'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -75,13 +76,13 @@ export default function AdminDashboard({ lang, staffUser, onNavigateStaff }) {
     const overviewQs = selectedCentreId ? `?centre_id=${selectedCentreId}` : '';
 
     Promise.all([
-      fetch(`/api/v1/admin/kpis${queryStr}`, { headers }).then((r) =>
+      fetch(apiUrl(`/api/v1/admin/kpis${queryStr}`), { headers }).then((r) =>
         r.ok ? r.json() : Promise.reject(new Error(`KPI request failed (${r.status})`))
       ),
-      fetch(`/api/v1/admin/charts${queryStr}`, { headers }).then((r) =>
+      fetch(apiUrl(`/api/v1/admin/charts${queryStr}`), { headers }).then((r) =>
         r.ok ? r.json() : Promise.reject(new Error(`Charts request failed (${r.status})`))
       ),
-      fetch(`/api/v1/admin/overview${overviewQs}`, { headers }).then((r) =>
+      fetch(apiUrl(`/api/v1/admin/overview${overviewQs}`), { headers }).then((r) =>
         r.ok ? r.json() : Promise.reject(new Error(`Overview request failed (${r.status})`))
       ),
     ])
