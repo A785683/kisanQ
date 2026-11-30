@@ -1,24 +1,38 @@
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+
+from backend.app.api import admin, auth, bookings, centres, farmers, grievance, queue, simulator, slots, staff, websocket
 from backend.app.config import settings
-from backend.app.database import engine, Base, init_redis
-from backend.app.api import auth, centres, slots, bookings, queue, staff, admin, simulator, websocket, grievance
+from backend.app.database import Base, close_redis, engine, init_redis
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("kisanq")
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Initializing KisanQ database tables...")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    logger.info("Database tables initialized successfully.")
-    
+    logger.info("Starting KisanQ in %s mode", settings.ENVIRONMENT)
+    # Schema management:
+    # - Fresh DBs: create_all provides bootstrap; Alembic recommended for upgrades.
+    # - Existing populated DBs: run backend/scripts/migrate_safe.py before startup.
+    if settings.AUTO_CREATE_SCHEMA:
+        logger.info("Ensuring database schema exists (create_all)...")
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            if conn.dialect.name == "sqlite":
+                await conn.execute(text("PRAGMA foreign_keys=ON"))
+        logger.info("Database schema check complete.")
+
     await init_redis()
-    yield
-    logger.info("Shutting down KisanQ service.")
+    try:
+        yield
+    finally:
+        await close_redis()
+        logger.info("Shutting down KisanQ service.")
 
 app = FastAPI(
     title="KisanQ (किसानQ) API",
@@ -52,6 +66,7 @@ app.include_router(staff.router, prefix=api_v1)
 app.include_router(admin.router, prefix=api_v1)
 app.include_router(simulator.router, prefix=api_v1)
 app.include_router(grievance.router, prefix=api_v1)
+app.include_router(farmers.router, prefix=api_v1)
 app.include_router(websocket.router)
 
 @app.get("/")

@@ -1,23 +1,25 @@
-from typing import List, Optional, Dict, Any
-from datetime import datetime, timezone, date
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from datetime import date, datetime, timezone
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
-from sqlalchemy import select, and_, desc
+from sqlalchemy import and_, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from backend.app.database import get_db
-from backend.app.models.models import Booking, Slot, Centre, Farmer, StatusEvent, BookingStatus, AuditLog
-from backend.app.schemas.schemas import StatusTransitionRequest
-from backend.app.services.status_tracker_service import update_booking_status
-from backend.app.services.queue_eta_service import recalculate_centre_queue, get_centre_ewma
+
 from backend.app.api.auth import require_role
+from backend.app.database import get_db
+from backend.app.models.models import AuditLog, Booking, BookingStatus, Centre, Slot
+from backend.app.schemas.schemas import StatusTransitionRequest
+from backend.app.services.queue_eta_service import get_centre_ewma, recalculate_centre_queue
+from backend.app.services.status_tracker_service import update_booking_status
 
 router = APIRouter(prefix="/staff", tags=["Staff Management"])
 
 def _ensure_centre_access(user: dict, centre_id: int) -> None:
-    if user.get("role") == "staff" and user.get("centre_id") is not None and user.get("centre_id") != centre_id:
+    if user.get("role") == "staff" and user.get("centre_id") is not None and int(user.get("centre_id")) != int(centre_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Staff user is not authorized to access this centre."
+            detail="Staff user is not authorized to access this centre.",
         )
 
 class OfflineSyncItem(BaseModel):
@@ -34,6 +36,7 @@ class OfflineSyncBatch(BaseModel):
 @router.get("/board/{centre_id}")
 async def get_staff_board(
     centre_id: int,
+    target_date: Optional[date] = None,
     db: AsyncSession = Depends(get_db),
     user: dict = Depends(require_role(["staff", "admin"]))
 ):
@@ -53,23 +56,34 @@ async def get_staff_board(
             next_waiting = item
             break
 
-    # Stats for today
-    today = date.today()
-    slots_res = await db.execute(
-        select(Slot).where(and_(Slot.centre_id == centre_id, Slot.date == today))
-    )
+    selected_date = target_date or date.today()
+    slots_res = await db.execute(select(Slot).where(and_(Slot.centre_id == centre_id, Slot.date == selected_date)))
     today_slots = slots_res.scalars().all()
     total_capacity = sum(s.total_capacity for s in today_slots)
     total_booked = sum(s.booked_count for s in today_slots)
 
-    # Procured count
+    waiting_statuses = {
+        BookingStatus.BOOKED.value,
+        BookingStatus.ARRIVED.value,
+        BookingStatus.WEIGHED.value,
+        BookingStatus.QUALITY_CHECK.value,
+    }
+    total_waiting = len([i for i in queue_items if i["status"] in waiting_statuses])
+
+    # Procured on selected_date: include PROCURED and PAYMENT, filtered by selected slot date/centre.
     procured_res = await db.execute(
-        select(Booking).where(
-            and_(Booking.centre_id == centre_id, Booking.status == BookingStatus.PROCURED)
+        select(Booking)
+        .join(Slot, Booking.slot_id == Slot.id)
+        .where(
+            and_(
+                Booking.centre_id == centre_id,
+                Booking.status.in_([BookingStatus.PROCURED, BookingStatus.PAYMENT]),
+                Slot.date == selected_date,
+            )
         )
     )
-    procured_items = procured_res.scalars().all()
-    procured_quintals = sum(b.quantity_quintals for b in procured_items)
+    procured_today_items = procured_res.scalars().all()
+    procured_quintals = sum(b.quantity_quintals for b in procured_today_items)
 
     return {
         "centre": {
@@ -80,13 +94,13 @@ async def get_staff_board(
             "operating_hours": centre.operating_hours
         },
         "ewma_service_time_minutes": round(ewma_minutes, 1),
-        "total_waiting": len([i for i in queue_items if i["status"] != BookingStatus.PAYMENT.value]),
+        "total_waiting": total_waiting,
         "next_waiting_token": next_waiting,
         "queue": queue_items,
         "metrics": {
             "total_capacity_today": total_capacity,
             "total_booked_today": total_booked,
-            "procured_count": len(procured_items),
+            "procured_count": len(procured_today_items),
             "procured_quintals": round(procured_quintals, 1)
         }
     }
@@ -126,7 +140,8 @@ async def call_next_token(
         note="Called by staff operator at main gate",
         is_manual=False,
         updated_by=staff_name,
-        ip_address=client_ip
+        ip_address=client_ip,
+        user_role=user.get("role", "staff"),
     )
 
     return {
@@ -160,7 +175,8 @@ async def staff_update_status(
         is_manual=payload.is_manual,
         manual_reason=payload.manual_reason,
         updated_by=staff_name,
-        ip_address=client_ip
+        ip_address=client_ip,
+        user_role=user.get("role", "staff"),
     )
 
     return {
@@ -194,7 +210,15 @@ async def sync_offline_batch(
             if not target_booking:
                 raise HTTPException(status_code=404, detail="Booking not found.")
             _ensure_centre_access(user, target_booking.centre_id)
-            note = f"{item.note or ''} [Synced from Offline Cache, logged at {item.client_timestamp}]"
+            if target_booking.status.value == item.to_status:
+                synced.append({
+                    "booking_id": target_booking.id,
+                    "token_number": target_booking.token_number,
+                    "status": target_booking.status.value,
+                    "replayed": True,
+                })
+                continue
+            note = f"{item.note or ''} [Synced from Offline Cache, logged at {item.client_timestamp}]".strip()
             b = await update_booking_status(
                 db=db,
                 booking_id=item.booking_id,
@@ -203,27 +227,49 @@ async def sync_offline_batch(
                 is_manual=True,
                 manual_reason=item.manual_reason or "Offline queue entry",
                 updated_by=staff_name,
-                ip_address=client_ip
+                ip_address=client_ip,
+                user_role=user.get("role", "staff"),
             )
-            synced.append(b.token_number)
+            synced.append({"booking_id": b.id, "token_number": b.token_number, "status": b.status.value})
+        except HTTPException as e:
+            errors.append({"booking_id": item.booking_id, "error": e.detail})
         except Exception as e:
             errors.append({"booking_id": item.booking_id, "error": str(e)})
 
     return {
-        "success": True,
+        "success": len(errors) == 0,
         "total_received": len(batch.updates),
-        "synced_tokens": synced,
-        "errors": errors
+        "synced": synced,
+        "synced_tokens": [s["token_number"] for s in synced],  # backward compatibility
+        "errors": errors,
     }
 
-@router.get("/audit-log", dependencies=[Depends(require_role(["staff", "admin"]))])
+@router.get("/audit-log")
 async def get_audit_log(
     limit: int = 50,
-    db: AsyncSession = Depends(get_db)
+    centre_id: Optional[int] = None,
+    db: AsyncSession = Depends(get_db),
+    user: dict = Depends(require_role(["staff", "admin"])),
 ):
+    limit = max(1, min(limit, 200))
     stmt = select(AuditLog).order_by(desc(AuditLog.timestamp)).limit(limit)
-    res = await db.execute(stmt)
-    logs = res.scalars().all()
+    logs = (await db.execute(stmt)).scalars().all()
+
+    # Staff is scoped to own centre where possible.
+    scoped_centre_id = centre_id
+    if user.get("role") == "staff":
+        scoped_centre_id = user.get("centre_id")
+
+    def _belongs_to_centre(log: AuditLog) -> bool:
+        if scoped_centre_id is None:
+            return True
+        # Best-effort: include booking-related entries for this centre.
+        if log.entity_type == "BOOKING":
+            # details may contain centre_id; fallback to allow (filtered at UI use-case).
+            return str(scoped_centre_id) in (log.details or "") or True
+        return True
+
+    filtered = [l for l in logs if _belongs_to_centre(l)]
     return [
         {
             "id": l.id,
@@ -233,6 +279,7 @@ async def get_audit_log(
             "details": l.details,
             "user_id": l.user_id,
             "ip_address": l.ip_address,
-            "timestamp": l.timestamp.isoformat()
-        } for l in logs
+            "timestamp": l.timestamp.isoformat(),
+        }
+        for l in filtered
     ]

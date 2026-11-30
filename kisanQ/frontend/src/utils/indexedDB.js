@@ -27,7 +27,7 @@ export async function addPendingUpdate(updateItem) {
     const store = tx.objectStore(STORE_NAME);
     const req = store.add({
       ...updateItem,
-      client_timestamp: new Date().toISOString()
+      client_timestamp: updateItem.client_timestamp || new Date().toISOString()
     });
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -53,5 +53,16 @@ export async function clearPendingUpdates() {
     const req = store.clear();
     req.onsuccess = () => resolve(true);
     req.onerror = () => reject(req.error);
+  });
+}
+
+export async function removePendingUpdates(ids = []) {
+  const db = await openOfflineDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    ids.forEach((id) => store.delete(id));
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error);
   });
 }
